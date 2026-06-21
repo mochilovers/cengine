@@ -5,7 +5,6 @@
 
 #include "game/game.hpp"
 
-#include <utils/compression.hpp>
 #include <utils/hook.hpp>
 #include <utils/io.hpp>
 #include <utils/minidump.hpp>

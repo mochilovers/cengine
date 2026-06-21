@@ -2,7 +2,6 @@
 #include "loader/component_loader.hpp"
 
 #include "scheduler.hpp"
-#include "scripting.hpp"
 
 #include "game/game.hpp"
 #include <identification/game.hpp>
