@@ -64,7 +64,8 @@ namespace game
 	// I
 	WEAK char* (*I_CleanStr)(char* string) = nullptr;
 
-	WEAK void(*Scr_BeginLoadScripts)(game::scrContext_t* context, int thread_mode) = nullptr;
+	//WEAK void(*Scr_BeginLoadScripts)(game::scrContext_t* context, int thread_mode) = nullptr;
+	WEAK void(*Scr_BeginLoadScripts)(game::scrContext_t* context) = nullptr;
 	WEAK void(*Scr_BeginLoadScripts_S4)() = nullptr; // blank on purpose
 	WEAK void(*Scr_EndLoadScripts)(game::scrContext_t* context) = nullptr;
 
@@ -78,8 +79,9 @@ namespace game
 	WEAK void(*Scr_SetThreadPosition)(game::scrContext_t* scr_context, int val) = nullptr;
 	WEAK void(*Scr_EmitFunction)()  = nullptr;
 	
-	WEAK unsigned int(*Scr_LoadScript)(game::scrContext_t* scr_context, const char* filename) = nullptr;
-	WEAK unsigned int(*Scr_LoadScript_IW9)(game::scrContext_t* scr_context, std::uint64_t filename) = nullptr;
+	//WEAK unsigned int(*Scr_LoadScript)(game::scrContext_t* scr_context, const char* filename) = nullptr;
+	//WEAK unsigned int(*Scr_LoadScript_IW9)(game::scrContext_t* scr_context, std::uint64_t filename) = nullptr;
+	WEAK unsigned int(*Scr_LoadScript_JUP)(game::scrContext_t* scr_context, std::uint64_t filename, bool errorIfMissing) = nullptr;
 
 	WEAK unsigned int(*Scr_GetFunctionHandle)(game::scrContext_t* scr_context, const char* filename, unsigned int handle) = nullptr;
 	WEAK unsigned int(*Scr_GetFunctionHandle_IW9)(game::scrContext_t* scr_context, std::uint64_t filename, std::uint64_t handle) = nullptr;

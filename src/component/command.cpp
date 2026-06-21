@@ -69,6 +69,7 @@ namespace command
 		{
 			SetConsoleTitleA("neura engine");
 
+			/*
 			static const auto& game_ = identification::game::get_target_game().client_name;
 			if (game_ == "iw8-mod"s)
 				return;
@@ -99,6 +100,7 @@ namespace command
 			in_mode &= ~(ENABLE_QUICK_EDIT_MODE | ENABLE_MOUSE_INPUT);
 			in_mode |= ENABLE_WINDOW_INPUT;
 			SetConsoleMode(in_handle, in_mode);
+			*/
 
 			printf("neura patch started!\n");
 		}

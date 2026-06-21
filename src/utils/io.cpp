@@ -108,13 +108,24 @@ namespace utils::io
 		return std::filesystem::remove_all(directory);
 	}
 
-	std::vector<std::string> list_files(const std::string& directory)
+	std::vector<std::filesystem::path> list_files(const std::filesystem::path& directory, const bool recursive)
 	{
-		std::vector<std::string> files;
+		std::error_code code{};
+		std::vector<std::filesystem::path> files;
 
-		for (auto& file : std::filesystem::directory_iterator(directory))
+		if (recursive)
 		{
-			files.push_back(file.path().generic_string());
+			for (auto& file : std::filesystem::recursive_directory_iterator(directory, code))
+			{
+				files.push_back(file.path());
+			}
+		}
+		else
+		{
+			for (auto& file : std::filesystem::directory_iterator(directory, code))
+			{
+				files.push_back(file.path());
+			}
 		}
 
 		return files;

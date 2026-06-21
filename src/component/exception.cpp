@@ -163,7 +163,7 @@ namespace exception
 				// i have my IDA rebased to 0x0 -mikey
 				//if (from.get_name() == "game_dx12_ship_replay.exe"s) rva += 0x140000000;
 
-				if (from.get_name() == "ModernWarfare.exe"s || from.get_name() == "game_dx12_ship_replay.exe"s)
+				if (from.get_name() == "cod23-cod.exe"s)
 				{
 					callstack_scroll.append(std::format("\t{}: {:012X}\r\n", from.get_name(), rva));
 				}

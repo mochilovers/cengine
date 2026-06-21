@@ -7,6 +7,7 @@
 #include <identification/game.hpp>
 
 #include <utils/hook.hpp>
+#include <utils/memory.hpp>
 #include <utils/string.hpp>
 #include <utils/io.hpp>
 
@@ -14,108 +15,12 @@ namespace patches
 {
 	namespace
 	{
-		inline game::FontGlowStyle s_legacyShadow = {
-			-0.4f, 0.f,
-			{ -0.001f, -0.001f },
-			{ 0.f, 0.f, 0.f, 1.f },
-			0.f, 0.f,
-			{ 0.f, 0.f, 0.f, 0.f }
-		};
+		utils::memory::allocator allocator{};
 
-		game::dvar_t* neura_session_should_save = nullptr;
-		game::dvar_t* neura_session_read_complete = nullptr;
-		game::dvar_t* neura_session_data_count = nullptr;
-		game::dvar_t* neura_session_data_current = nullptr;
-
-		game::dvar_t* neura_session_should_load = nullptr;
-		game::dvar_t* neura_session_write_complete = nullptr;
-		std::vector<std::pair<std::string, std::string>> neura_load_entries;
-		size_t neura_load_index = 0;
+		std::unordered_map<std::uint64_t, std::string> script_hashes;
 
 		void* GameMessageVA_Stub{};
-
-		void render_pm_debug()
-		{
-			// if nothing is going on, we dont use this
-			if (!utils::hook::invoke<bool>(0x12B0290_b)) // Com_IsGameLocalServerRunning
-			{
-				return;
-			}
-
-			// we ignore vlobby too
-			if (game::Com_FrontEnd_IsInFrontEnd())
-			{
-				return;
-			}
-
-			static game::GfxFont* overlay_font = utils::hook::invoke<game::GfxFont*>(0x19329B0_b, "fonts/fira_mono_bold.ttf", 36); // R_RegisterFont
-			if (!overlay_font) return;
-
-			auto* font_glow_style = &s_legacyShadow;
-			const bool font_use_post = false;
-
-			auto draw_text = [&](const char* text, float x, float y, float scale, float* color) {
-				// R_AddCmdDrawText
-				utils::hook::invoke<void>(0x1965330_b, text, std::numeric_limits<int>::max(), overlay_font, overlay_font->height, x, y, scale, scale, 0.f,
-					color, font_glow_style, font_use_post);
-			};
-
-			//int width = *reinterpret_cast<int*>(0xEF2DEC0_b);
-			//int height = *reinterpret_cast<int*>(0xEF2DEC4_b);
-
-			const float scale = 0.80f;
-			const float line_h = static_cast<float>(overlay_font->height) * scale;
-
-			game::cg_t* cg = *reinterpret_cast<game::cg_t**>(0xF26F940_b);
-			if (!cg || !cg->predictedPlayerstate)
-			{
-				return;
-			}
-
-			// yeee
-			const auto flags = cg->predictedPlayerstate->pm_flags[0];
-
-			game::vec4_t on_col  = { 0.f, 1.f, 0.f, 1.f };
-			game::vec4_t off_col = { 0.6f, 0.6f, 0.6f, 1.f };
-
-			const float x = 50.f;
-			float y = 100.f;
-
-#define DRAW_FLAG(flag_val, flag_name) \
-			draw_text(#flag_name, x, y, scale, ( (flags & flag_val) != 0 ) ? (float*)on_col : (float*)off_col); \
-			y += line_h;
-
-			DRAW_FLAG(0x1,        PMF_PRONE)
-			DRAW_FLAG(0x2,        PMF_DUCKED)
-			DRAW_FLAG(0x4,        PMF_MANTLE)
-			DRAW_FLAG(0x8,        PMF_LADDER)
-			DRAW_FLAG(0x10,       PMF_SIGHT_AIMING)
-			DRAW_FLAG(0x20,       PMF_BACKWARDS_RUN)
-			DRAW_FLAG(0x40,       PMF_WALKING)
-			DRAW_FLAG(0x80,       PMF_TIME_HARDLANDING)
-			DRAW_FLAG(0x100,      PMF_TIME_KNOCKBACK)
-			DRAW_FLAG(0x200,      PMF_PRONEMOVE_OVERRIDDEN)
-			DRAW_FLAG(0x400,      PMF_RESPAWNED)
-			DRAW_FLAG(0x800,      PMF_FROZEN)
-			DRAW_FLAG(0x1000,     PMF_LADDER_FALL)
-			DRAW_FLAG(0x2000,     PMF_JUMPING)
-			DRAW_FLAG(0x4000,     PMF_SPRINTING)
-			DRAW_FLAG(0x8000,     PMF_SHELLSHOCKED)
-			DRAW_FLAG(0x10000,    PMF_MELEE_CHARGE)
-			DRAW_FLAG(0x20000,    PMF_NO_SPRINT)
-			DRAW_FLAG(0x40000,    PMF_NO_JUMP)
-			DRAW_FLAG(0x80000,    PMF_REMOTE_CONTROLLING)
-			DRAW_FLAG(0x100000,   PMF_SLIDE)
-			DRAW_FLAG(0x800000,   PMF_NO_STAND)
-			DRAW_FLAG(0x1000000,  PMF_NO_CROUCH)
-			DRAW_FLAG(0x2000000,  PMF_NO_PRONE)
-			DRAW_FLAG(0x4000000,  PMF_NO_LEAN)
-			DRAW_FLAG(0x8000000,  PMF_NO_MELEE)
-			DRAW_FLAG(0x10000000, PMF_NO_FIRE)
-			DRAW_FLAG(0x20000000, PMF_NO_LADDER)
-			DRAW_FLAG(0x40000000, PMF_NO_MANTLE)
-#undef DRAW_FLAG
-		}
+		void* DB_GetRawBuffer_call{};
 	}
 
 	utils::hook::detour sv_kick_client_num_hook;
@@ -143,11 +48,269 @@ namespace patches
 		return game::Core_strcpy_va(a1, a2, a3, a4);
 	}
 
+	// gsc
+	std::unordered_map<std::string, game::RawFile*> loaded_scripts;
+
+	game::RawFile* get_loaded_script(const std::string& name)
+	{
+		const auto itr = loaded_scripts.find(name);
+		return (itr == loaded_scripts.end()) ? nullptr : itr->second;
+	}
+
+	void print_loading_script(const std::string& name)
+	{
+		printf("Loading GSC script '%s'\n", name.data());
+	}
+
+	void load_script(std::string& name, const std::string& data, const bool is_custom)
+	{
+		const auto host_path = (utils::nt::library{}.get_folder() / "neura/").generic_string();
+		printf("host_path: %s\n", host_path.data());
+
+		auto i = name.find(host_path);
+		if (i != std::string::npos)
+		{
+			name.erase(i, host_path.length());
+		}
+
+		auto base_name = name;
+		if (!utils::string::ends_with(name, ".gsc"))
+		{
+			printf("GSC script '%s' failed to load due to invalid suffix.\n", name.data());
+			return;
+		}
+
+		if (is_custom)
+		{
+			// .gsc suffix will be added back by Scr_LoadScript
+			base_name = name.substr(0, name.size() - 4);
+			if (base_name.empty())
+			{
+				printf("GSC script '%s' failed to load due to invalid name.\n", name.data());
+				return;
+			}
+		}
+
+		auto* raw_file = allocator.allocate<game::RawFile>();
+		// use script name with .gsc suffix for DB_FindXAssetHeader hook
+		raw_file->name = allocator.duplicate_string(name);
+		raw_file->buffer = allocator.duplicate_string(data);
+		raw_file->len = static_cast<int>(data.length());
+
+		printf("adding \"%s\" to loaded scripts\n", name.data());
+		loaded_scripts[name] = raw_file;
+
+		if (is_custom)
+		{
+			auto script_hash = game::iw9::hash_asset(name);
+			script_hashes.insert_or_assign(script_hash, name);
+			game::Scr_LoadScript_JUP(game::ScriptContext_Server(), script_hash, false);
+			printf("2 \n");
+		}
+	}
+
+	void load_scripts_folder(const std::string& script_dir, const bool is_custom)
+	{
+		if (!utils::io::directory_exists(script_dir))
+		{
+			return;
+		}
+
+		const auto scripts = utils::io::list_files(script_dir);
+
+		std::error_code e;
+		for (const auto& script : scripts)
+		{
+			std::string data;
+			auto script_file = script.generic_string();
+			if (!std::filesystem::is_directory(script, e) && utils::io::read_file(script_file, &data))
+			{
+				print_loading_script(script_file);
+				load_script(script_file, data, is_custom);
+				continue;
+			}
+
+			// Do not traverse directories for custom scripts.
+			if (std::filesystem::is_directory(script, e) && !is_custom)
+			{
+				load_scripts_folder(script_file, is_custom);
+			}
+		}
+	}
+
+	void load_scripts()
+	{
+		printf("load_scripts\n");
+
+		const utils::nt::library host{};
+
+		const auto neura_folder = host.get_folder() / "neura";
+		printf("neura_folder: %s\n", neura_folder.generic_string().data());
+
+		const auto load = [&neura_folder](const std::filesystem::path& folder, const bool is_custom)
+		{
+			load_scripts_folder((neura_folder / folder).string(), is_custom);
+		};
+
+		// scripts folder is for overriding stock scripts the game uses
+		load("scripts", false);
+
+		// custom_scripts is for loading completely custom scripts the game doesn't use
+		load("custom_scripts", true);
+	}
+
+	utils::hook::detour db_find_x_asset_header_hook;
+	game::RawFile* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, int a3, int createDefault)
+	{
+		//printf("db_find_x_asset_header_stub: type=%d, name=%llu\n", type, name);
+		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile*>(
+			type, name, a3, createDefault);
+
+		if (type != 69)
+		{
+			return asset_header;
+		}
+
+		//printf("db_find_x_asset_header_stub: checking loaded script for %llu\n", name);
+
+		if (script_hashes.contains(name))
+		{
+			auto cached_name = utils::memory::duplicate_string(script_hashes[name]);
+			auto* script = get_loaded_script(cached_name);
+			if (script)
+			{
+				printf("found loaded script for '%s'\n", cached_name);
+
+				// print callstack for debugging
+				{
+					void* stack[62];
+					const auto frames = CaptureStackBackTrace(0, 62, stack, nullptr);
+					printf("callstack:\n");
+					for (size_t i = 0; i < frames; i++)
+					{
+						// remove the game::base_address from the result to get cleaner output, and show the module?
+						void* dud = stack[i];
+						uint64_t offset = reinterpret_cast<uint64_t>(stack[i]) - game::base_address;
+						printf("  0x%016llx\n", offset);
+					}
+				}
+
+				return script;
+			}
+		}
+
+		return asset_header;
+	}
+
+	void clear_script_memory()
+	{
+		loaded_scripts.clear();
+		allocator.clear();
+	}
+
+	utils::hook::detour g_main_mp_shutdowngame_hook;
+	void g_main_mp_shutdowngame_stub(bool full_clear)
+	{
+		g_main_mp_shutdowngame_hook.invoke<void>(full_clear);
+		if (full_clear)
+			clear_script_memory();
+	}
+
+	void begin_load_scripts_stub(game::scrContext_t* ctx)
+	{
+		game::Scr_BeginLoadScripts(ctx);
+
+		if (!game::Com_FrontEnd_IsInFrontEnd())
+		{
+			load_scripts();
+		}
+	}
+
+	void db_get_raw_buffer_stub_iw9(game::RawFile* rawfile, char* buf, const int size)
+	{
+		if (rawfile->len > 0 && rawfile->compressedLen == 0)
+		{
+			printf("db_get_raw_buffer_stub_iw9: returning uncompressed buffer for %s (ret address: %p)\n", rawfile->name, (void*)_ReturnAddress());
+			std::memset(buf, 0, size);
+			std::memcpy(buf, rawfile->buffer, std::min(rawfile->len, size));
+			return;
+		}
+
+		game::DB_GetRawBuffer(rawfile, buf, size);
+	}
+
+	struct GscObj23 {
+		uint8_t magic[8];
+		uint64_t name;
+		uint16_t unk10;
+		uint16_t animtree_use_count;
+		uint16_t animtree_count;
+		uint16_t unk16;
+		uint16_t export_count;
+		uint16_t fixup_count;
+		uint16_t unk1C;
+		uint16_t imports_count;
+		uint16_t includes_count;
+		uint16_t unk22;
+		uint16_t string_count;
+		uint16_t unk26;
+		uint16_t unk28;
+		uint16_t unk2A;
+		uint32_t animtree_use_offset;
+		uint32_t animtree_offset;
+		uint32_t cseg_offset;
+		uint32_t cseg_size;
+		uint32_t unk3C;
+		uint32_t export_offset;
+		uint32_t fixup_offset;
+		uint32_t size1;
+		uint32_t import_table;
+		uint32_t include_table;
+		uint32_t size2;
+		uint32_t string_table;
+		uint32_t unk5C;
+
+		uint64_t GetMagic() {
+			return *reinterpret_cast<uint64_t*>(magic);
+		}
+	};
+
+	utils::hook::detour test_hook;
+
+	std::string gscBuffer{};
+
+	int test_stub(void* ctx, GscObj23* obj, uint32_t* error)
+	{
+		auto bra = (obj->name & 0x7FFFFFFFFFFFFFFF);
+		if (bra == 7920144868796012888) {
+			printf("ATTEMPTING OVERRIDE\n");
+			static bool linking{};
+			if (!linking) {
+				linking = true;
+
+				if (utils::io::read_file("neura/custom_scripts/compiled.gscc", &gscBuffer))
+				{
+					printf("Link custom script...\n");
+					int errd{};
+					test_hook.invoke<int>(ctx, gscBuffer.data(), &errd);
+					printf("End link custom script.\n");
+					linking = false;
+				}
+				else {
+					printf("bruh failed bad\n");
+				}
+			}
+		}
+		
+		return test_hook.invoke<int>(ctx, obj, error);
+	}
+
 	class component final : public component_interface
 	{
 	public:
 		component()
 		{
+			/*
 			printf("patches::component\n");
 
 			const auto version_dll = GetModuleHandleA("version.dll");
@@ -189,15 +352,10 @@ namespace patches
 						component_loader::find_signatures();
 					}
 
-					/*
-					if (identification::game::get_target_game().client_name == "iw9-mod"s && strstr(stripped.c_str(), "Created inline hooks for checksums"))
-					{
-						component_loader::post_unpack();
-						done = true;
-					}
-					*/
+					//if (identification::game::get_target_game().client_name == "iw9-mod"s && strstr(stripped.c_str(), "Created inline hooks for checksums"))
 				});
 			}
+			*/
 		}
 
 		void find_signatures(memory::signature_store& batch) override
@@ -208,13 +366,28 @@ namespace patches
 			batch.add(SETUP_POINTER(game::Core_strcpy_va),
 				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83",
 				GRAB_CALL);
+
+			// better for IW9 too
+			batch.add(SETUP_POINTER(game::G_MainMP_ShutdownGame),
+				"48 89 5C 24 10 48 89 6C 24 18 48 89 7C 24 20 41 56 48 83 EC ?? 0F ?? ?? B9 12 00 00 00");
+		
+			// Scr_LoadScript_JUP
+			batch.add(SETUP_POINTER(game::Scr_LoadScript_JUP),
+				"48 8B 56 30 41 B0 01 48 63 C7 48 8B CD 48 03 C0 48 8B 14 C2 E8",
+				SETUP_MOD(add(21).rip()));
+
+			batch.add(SETUP_POINTER(game::Scr_BeginLoadScripts),
+				"48 89 5C 24 08 57 48 83 EC 20 48 8B D9 C6 81 ? ? ? ? 01 E8");
+
+			batch.add(SETUP_POINTER(DB_GetRawBuffer_call), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D");
+			batch.add(SETUP_POINTER(game::DB_GetRawBuffer), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D", GRAB_CALL);
 		}
 
 		void post_unpack() override
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			//utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
+			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
 			/*
 			scheduler::once([]
@@ -228,6 +401,32 @@ namespace patches
 			
 			}, scheduler::main);
 			*/
+
+			/*
+			
+					GSC
+			
+			*/
+
+			// load scripts with uncompressed stack
+			utils::hook::call(DB_GetRawBuffer_call, db_get_raw_buffer_stub_iw9);
+
+			// Return custom or overrided scripts if found
+			//db_find_x_asset_header_hook.create(0x3BB5220_b, db_find_x_asset_header_stub);
+			//utils::hook::call(0x303FF50_b, test_stub);
+
+			// Free our scripts when the game ends
+			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
+
+			// Load our custom/overriding scripts (TODO multi version)
+			//utils::hook::call(0x8215AD9_b, begin_load_scripts_stub);
+			//utils::hook::call(0x8871D72_b, begin_load_scripts_stub);
+
+			// t
+			test_hook.create(0x30401F0_b, test_stub);
+
+			// Force GSC checksums to be valid
+			//utils::hook::call(game::select(0x1408F2E5D, 0x1400E2D22), server_script_checksum_stub);
 		}
 	};
 }

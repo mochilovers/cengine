@@ -59,9 +59,10 @@ namespace gpc
 		const auto files = utils::io::list_files(scripts_dir_);
 		for (const auto& file : files)
 		{
-			if (file.size() >= 4 && file.substr(file.size() - 4) == ".gpc")
+			auto file_str = file.generic_string();
+			if (file_str.size() >= 4 && file_str.substr(file_str.size() - 4) == ".gpc")
 			{
-				load_script_file(file);
+				load_script_file(file_str);
 			}
 		}
 

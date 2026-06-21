@@ -28,6 +28,7 @@ namespace
 		{
 			try
 			{
+				component_loader::find_signatures();
 				component_loader::post_unpack();
 			}
 			catch (const std::exception& e)
@@ -44,10 +45,7 @@ namespace
 
 	void remove_crash_file()
 	{
-		utils::io::remove_file("__game_dx12_ship_replay");
-		utils::io::remove_file("__ModernWarfare");
-		utils::io::remove_file("__Vanguard");
-		utils::io::remove_file("__cod");
+		utils::io::remove_file("__cod23-cod");
 		utils::io::remove_file("Data/data/CASCRepair.mrk"); // E_REPAIR (28)
 	}
 

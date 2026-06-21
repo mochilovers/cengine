@@ -66,7 +66,7 @@ namespace game
 		}
 		else if (game_ == "iw9-mod"s)
 		{
-			auto hash = game::hash_scr_dvar_iw9(name);
+			auto hash = game::iw9::hash_dvar(name);
 			return game::Dvar_RegisterVariant_IW9(hash, 10, flags, &value, &domain, desc);
 		}
 
@@ -83,7 +83,7 @@ namespace game
 		}
 		else if (game_ == "iw9-mod"s)
 		{
-			auto hash = game::hash_scr_dvar_iw9(name);
+			auto hash = game::iw9::hash_dvar(name);
 			return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
 		}
 
