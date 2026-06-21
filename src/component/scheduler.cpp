@@ -93,7 +93,7 @@ namespace scheduler
 
 		void execute(const pipeline type)
 		{
-			assert(type >= 0 && type < pipeline::count);
+			//assert(type >= 0 && type < pipeline::count);
 			pipelines[type].execute();
 		}
 
@@ -103,9 +103,9 @@ namespace scheduler
 			call_spoofer::spoof_hook_invoke<void>(r_end_frame_hook);
 		}
 
-		void main_frame_stub()
+		void main_frame_stub(void* a1)
 		{
-			call_spoofer::spoof_hook_invoke<void>(main_frame_hook);
+			call_spoofer::spoof_hook_invoke<void>(main_frame_hook, a1);
 			execute(pipeline::main);
 		}
 	}
@@ -113,7 +113,7 @@ namespace scheduler
 	void schedule(const std::function<bool()>& callback, const pipeline type,
 	              const std::chrono::milliseconds delay)
 	{
-		assert(type >= 0 && type < pipeline::count);
+		//assert(type >= 0 && type < pipeline::count);
 
 		task task;
 		task.handler = callback;
@@ -166,28 +166,9 @@ namespace scheduler
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			/*
-			if (identification::game::is_less_or_eq("1.36.1") || identification::game::is("1.20.4-replay")) {
-				batch.add(SETUP_POINTER(game::R_EndFrame), "48 8B 15 ? ? ? ? 45 33 D2 4C 8B 0D");
-			}
-			else {
-				batch.add(SETUP_POINTER(game::R_EndFrame), "48 83 EC ? E8 ? ? ? ? 48 8B 15 ? ? ? ? 45 33 D2");
-			}
-			*/
-
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "iw9-mod"s)
-			{
-				// slightly different on IW9, so we just add known bytes instead
-				batch.add(SETUP_POINTER(game::R_EndFrame), "E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? FF 48 8B ? ? ? 84 C0 74", GRAB_CALL);
-			}
-			else
-			{
-				// works on all IW8 & S4
-				batch.add(SETUP_POINTER(game::R_EndFrame), "E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? FF 48 8B ? ? ? 01", GRAB_CALL);
-			}
-
+			
 			if (identification::game::is("1.20.4-replay"))
 			{
 				batch.add(SETUP_POINTER(game::FenceManager_Frame), "E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8", GRAB_CALL);
@@ -235,4 +216,4 @@ namespace scheduler
 	};
 }
 
-REGISTER_COMPONENT(scheduler::component)
+//REGISTER_COMPONENT(scheduler::component)

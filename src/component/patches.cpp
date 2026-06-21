@@ -148,12 +148,16 @@ namespace patches
 	public:
 		component()
 		{
+			printf("patches::component\n");
+
 			const auto version_dll = GetModuleHandleA("version.dll");
 			if (!version_dll)
 				return;
 
 			const auto set_output_callback = reinterpret_cast<void(*)(void(*)(const char*))>(
 				GetProcAddress(version_dll, "set_output_callback"));
+
+			printf("montioring...\n");
 
 			if (set_output_callback)
 			{
@@ -181,6 +185,7 @@ namespace patches
 
 					if (strstr(stripped.c_str(), "Found") && strstr(stripped.c_str(), "out of"))
 					{
+						printf("bruh\n");
 						component_loader::find_signatures();
 					}
 
@@ -227,4 +232,4 @@ namespace patches
 	};
 }
 
-//REGISTER_COMPONENT(patches::component)
+REGISTER_COMPONENT(patches::component)

@@ -114,7 +114,7 @@ namespace game_module
 #ifdef INJECT_HOST_AS_LIB
 			hook_module_resolving();
 #else
-			assert(get_host_module() == get_game_module());
+			//assert(get_host_module() == get_game_module());
 #endif
 		}
 	};

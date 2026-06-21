@@ -22,13 +22,15 @@ public:
 
 		// IW9: [sig] MISS: game::Com_Error (E8 ? ? ? ? 41 8D 46 ? 44 3B F8)
 		// 48 8D 15 ? ? ? ? 8D 4F 01 E8 ? ? ? ? 48 8B ? E8 ? ? ? 00
-		batch.add(SETUP_POINTER(game::Com_Error), "48 8D 15 ? ? ? ? 8D 4F 01 E8 ? ? ? ? 48 8B ? E8 ? ? ? 00",
-			SETUP_MOD(add(11).rip()));
+		batch.add(SETUP_POINTER(game::Com_Error), 
+			"48 89 54 24 10 4C 89 44 24 18 4C 89 4C 24 20 53 48 83 EC 30 4C 8B CA 48 8D 44 24 50 BA");
 
 		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader_IW9), "45 8B C8 45 33 C0 E9 ? 00 00 00"); // uses std::uint64_t duplicate for a2 name
-		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader), "E8 ? ? ? ? 44 8B C5 8D 4D", GRAB_CALL); // this resolves for IW9 for the real one
+		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader), "E8 ? ? ? ? 45 33 ? 48 8B ? 41 8D 48 ? E8 ? ? ? ? 48 85 C0 74 1A 48 8D 54 24 20 48",
+			SETUP_MOD(add(16).rip())); // this resolves for IW9 for the real one
 
-		batch.add(SETUP_POINTER(game::DB_IsXAssetDefault), "E8 ? ? ? FF ? C0 75 0B 48 8B ? 48 8B CF E8 ? 00 00 00", GRAB_CALL); // inside ProcessScriptFile (IW8, S4, IW9)
+		batch.add(SETUP_POINTER(game::DB_IsXAssetDefault), "B9 ? 00 00 00 48 8B 12 E8 ? ? ? ? 84 C0 75 ? 48 89 5C 24 ? 33 DB",
+			SETUP_MOD(add(9).rip()));
 		batch.add(SETUP_POINTER(game::DB_XAssetExists), 
 			"B9 ? 00 00 00 E8 ? ? ? 00 ? C0 0F 84 ? ? 00 00 45 33 C0 ? 89 ? ? ? 01 00 00 48",
 			SETUP_MOD(add(6).rip()));
@@ -36,22 +38,9 @@ public:
 		batch.add(SETUP_POINTER(game::NetConstStrings_GetIndexPlusOneFromName), "B9 ? 00 00 00 E8 ? ? ? ? 33 C9 84 C0 0F 45 4C 24 ? 89 0B", SETUP_MOD(add(6).rip()));
 		batch.add(SETUP_POINTER(game::NetConstStrings_GetNameFromIndexPlusOne), "B9 0C 00 00 00 E8 ? ? ? ?? 84 C0 74 ? 48 ? ? ? ? B2", SETUP_MOD(add(6).rip()));
 
-		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsInFrontEnd), "E8 ? ? ? 00 84 C0 74 ? E8 ? ? FF FF 84 C0 75 ? E8", GRAB_CALL);
+		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsInFrontEnd), "E8 ? ? ? ? 84 C0 44 8B FF 41 0F ? ? 41 83 ? 03", GRAB_CALL);
 
 		batch.add(SETUP_POINTER(game::ScriptContext_Server), "48 83 EC ? E8 ? ? ? ? 48 8B F0 48 8D ? ? ? ? ? 33 ? ? 8B", SETUP_MOD(add(5).rip()));
-
-		// this is the bottom of the function, and we need to make something to scan up and find the beginning of it
-		batch.add(SETUP_POINTER(game::Scr_GetFunctionHandle), "49 2B D0 48 3B D1 73 ? 41 2B C0", [](memory::scanned_result<void> r) {
-			std::uintptr_t offset = 0;
-			while (true) {
-				offset++;
-				auto buf = r.sub(offset).as<std::uint8_t*>();
-				if (buf[0] == 0x48 && buf[1] == 0x89 && buf[2] == 0x5C && buf[3] == 0x24) {
-					break;
-				}
-			}
-			return r.sub(offset);
-			});
 
 		batch.add(SETUP_POINTER(game::Scr_ExecThread), "48 83 EC ? 33 C0 45 8B C8");
 		batch.add(SETUP_POINTER(game::Scr_FreeThread), "E8 ? ? ? ? 48 8B 4F ? 48 63 81", GRAB_CALL);
@@ -71,8 +60,7 @@ public:
 			"24 40 49 81 C0 ? ? 00 00 BA 40 00 00 00 E8", SETUP_MOD(add(25).rip()));
 
 		//batch.add(SETUP_POINTER(game::FindVariable_IW9), "E8 ? ? ? 00 8B ? 85 C0 75 15 41 B8 75 04 00 00 48", GRAB_CALL);
-
-		batch.add(SETUP_POINTER(game::SL_ConvertToString), "E8 ? ? ? ? 45 33 F6 4C 8B E0", GRAB_CALL);
+		//batch.add(SETUP_POINTER(game::SL_ConvertToString), "E8 ? ? ? ? 45 33 F6 4C 8B E0", GRAB_CALL);
 
 		batch.add(SETUP_POINTER(game::Sys_Milliseconds), "E8 ? ? ? 00 89 87 ? ? 00 00 FF 87", GRAB_CALL);
 
