@@ -185,55 +185,34 @@ namespace patches
 						component_loader::find_signatures();
 					}
 
+					/*
 					if (identification::game::get_target_game().client_name == "iw9-mod"s && strstr(stripped.c_str(), "Created inline hooks for checksums"))
 					{
-						//component_loader::post_unpack();
+						component_loader::post_unpack();
 						done = true;
 					}
+					*/
 				});
 			}
 		}
 
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
-			if (game_ == "iw8-mod"s)
-			{
-				batch.add(SETUP_POINTER(GameMessageVA_Stub),
-					"48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B ? 24 ? ? 00 00 4C 8B C0", SETUP_MOD(add(7)));
+			batch.add(SETUP_POINTER(GameMessageVA_Stub),
+				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83");
 
-				batch.add(SETUP_POINTER(game::Core_strcpy_va),
-					"48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B ? 24 ? ? 00 00 4C 8B C0", SETUP_MOD(add(7).rip()));
-			}
-			else
-			{
-				batch.add(SETUP_POINTER(GameMessageVA_Stub),
-					"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83");
-
-				batch.add(SETUP_POINTER(game::Core_strcpy_va),
-					"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83",
-					GRAB_CALL);
-			}
+			batch.add(SETUP_POINTER(game::Core_strcpy_va),
+				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83",
+				GRAB_CALL);
 		}
 
 		void post_unpack() override
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "iw9-mod"s)
-			{
-				utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
-			}
-			else if (identification::game::is("1.20.4-replay"))
-			{
-				//sv_kick_client_num_hook.create(0x36C160_b, sv_kick_client_num_stub);
+			//utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
-				// show console prints from iprintln[bold] from GSC
-#ifdef _DEBUG
-				utils::hook::call(0x1259AD2_b, make_game_message_stub);
-#endif
-			}
-
+			/*
 			scheduler::once([]
 			{
 				static auto version_str = identification::game::get_version(false);
@@ -244,8 +223,9 @@ namespace patches
 				game::Dvar_RegisterString("build_version_full", version_str_full.c_str(), game::DVAR_NOFLAG, "");
 			
 			}, scheduler::main);
+			*/
 		}
 	};
 }
 
-REGISTER_COMPONENT(patches::component)
+//REGISTER_COMPONENT(patches::component)

@@ -52,9 +52,7 @@ namespace identification::game
 		std::string game_name;
 	};
 
-	game_iden get_iw8_game_iden();
-	game_iden get_iw9_game_iden();
-	game_iden get_s4_game_iden();
+	game_iden get_jup_game_iden();
 
 	std::uint32_t get_game_xxh32_checksum();
 	std::uint32_t get_game_nt_timestamp();

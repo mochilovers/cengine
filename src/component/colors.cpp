@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+/*
 #include "loader/component_loader.hpp"
 
 #include "call_spoofer.hpp"
@@ -113,14 +114,6 @@ namespace colors
 		utils::hook::detour ColorIndex_hook;
 		__int64 color_index_stub(char a1)
 		{
-			/*
-			if (!rainbow_color_override_addr)
-			{
-				ColorIndex_hook.clear();
-				return call_spoofer::spoof_hook_invoke<__int64>(ColorIndex_hook, a1);
-			}
-			*/
-
 			if (rainbow_color_override_addr)
 			{
 				// set the ^: value to rainbow here - this check is inside RB_LookupColor, which is inlined on replay..?
@@ -172,16 +165,6 @@ namespace colors
 						batch.add(SETUP_POINTER(rainbow_color_override_addr), "48 8B ? E8 ? ? ? ? 48 8D ? ? ? ? ? 48 8B CF 48 8B ? ? ? 48 83 C4 20",
 							SETUP_MOD(add(11).rip()));
 					}
-
-					// this isnt working
-					/*
-					batch.add(SETUP_POINTER(rainbow_color_override_addr), "83 E9 38 74 ? 83 E9 01 74 ? 83 E9 01 74 ? 83",
-						[](memory::scanned_result<void> r) {
-							auto buf = r.add(13).as<std::uint8_t*>();
-							auto jz_target = r.add(15).add(static_cast<std::int8_t>(buf[1]));
-							return jz_target.add(2).rip();
-						});
-					*/
 				}
 			}
 		}
@@ -227,4 +210,5 @@ namespace colors
 	};
 }
 
-REGISTER_COMPONENT(colors::component)
+//REGISTER_COMPONENT(colors::component)
+*/

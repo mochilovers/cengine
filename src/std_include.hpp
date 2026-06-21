@@ -55,9 +55,9 @@
 #undef min
 #endif
 
-#define MSG_BOX_INFO(message) MessageBoxA(nullptr, message, "iw8-mod: INFORMATION", MB_ICONINFORMATION);
-#define MSG_BOX_WARN(message) MessageBoxA(nullptr, message, "iw8-mod: WARNING", MB_ICONWARNING);
-#define MSG_BOX_ERROR(message) MessageBoxA(nullptr, message, "iw8-mod: ERROR", MB_ICONERROR);
+#define MSG_BOX_INFO(message) MessageBoxA(nullptr, message, "jup-mod: INFORMATION", MB_ICONINFORMATION);
+#define MSG_BOX_WARN(message) MessageBoxA(nullptr, message, "jup-mod: WARNING", MB_ICONWARNING);
+#define MSG_BOX_ERROR(message) MessageBoxA(nullptr, message, "jup-mod: ERROR", MB_ICONERROR);
 
 #include <map>
 #include <atomic>
