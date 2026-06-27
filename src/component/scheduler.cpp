@@ -166,22 +166,7 @@ namespace scheduler
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
-
-			
-			if (identification::game::is("1.20.4-replay"))
-			{
-				batch.add(SETUP_POINTER(game::FenceManager_Frame), "E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8", GRAB_CALL);
-			}
-			else
-			{
-				if (game_ == "s4-mod"s) // add 8B to end of sig for S4
-					batch.add(SETUP_POINTER(game::FenceManager_Frame), "48 89 5C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 20 33 ED");
-				else if (game_ == "iw9-mod"s) // IW9 is missing 2 calls, but we change it anyways on here to be arxan safe
-					batch.add(SETUP_POINTER(game::FenceManager_Frame), "8B CB E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 8B D3", SETUP_MOD(add(8).rip()));
-				else
-					batch.add(SETUP_POINTER(game::FenceManager_Frame), "E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8", GRAB_CALL);
-			}
+			batch.add(SETUP_POINTER(game::FenceManager_Frame), "8B CB E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8b 05 ? ? ? ? 8B", SETUP_MOD(add(8).rip()));
 		}
 
 		void post_start() override
@@ -198,8 +183,8 @@ namespace scheduler
 
 		void post_unpack() override
 		{
-			if (game::R_EndFrame)
-				r_end_frame_hook.create(game::R_EndFrame, r_end_frame_stub);
+			//if (game::R_EndFrame)
+			//	r_end_frame_hook.create(game::R_EndFrame, r_end_frame_stub);
 
 			if (game::FenceManager_Frame)
 				main_frame_hook.create(game::FenceManager_Frame, main_frame_stub);
@@ -216,4 +201,4 @@ namespace scheduler
 	};
 }
 
-//REGISTER_COMPONENT(scheduler::component)
+REGISTER_COMPONENT(scheduler::component)

@@ -151,6 +151,8 @@ namespace
 				{
 					MSG_BOX_ERROR("could not find import SystemParametersInfoA");
 				}
+				else
+					printf("setup SystemParametersInfoA hook\n");
 				utils::hook::set(system_parameters_info, system_parameters_info_a);
 
 				if (!component_loader::post_load())

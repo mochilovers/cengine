@@ -11,6 +11,8 @@
 #include <utils/string.hpp>
 #include <utils/io.hpp>
 
+#include <inttypes.h>
+
 namespace patches
 {
 	namespace
@@ -35,12 +37,6 @@ namespace patches
 		sv_kick_client_num_hook.invoke<void>(client_num, reason, kicked_for_inactivity);
 	}
 
-	char* make_game_message_stub(const char* a2, int a3, const char* a4)
-	{
-		printf("[GScr_MakeGameMessage] %s\n", a4);
-		return utils::hook::invoke<char*>(0x13F3010_b, a2, a3, a4);
-	}
-
 	utils::hook::detour make_game_message_hook;
 	char* make_game_message_stub_iw9(char* a1, char* a2, int a3, const char* a4)
 	{
@@ -48,7 +44,6 @@ namespace patches
 		return game::Core_strcpy_va(a1, a2, a3, a4);
 	}
 
-	// gsc
 	std::unordered_map<std::string, game::RawFile*> loaded_scripts;
 
 	game::RawFile* get_loaded_script(const std::string& name)
@@ -189,7 +184,7 @@ namespace patches
 					for (size_t i = 0; i < frames; i++)
 					{
 						// remove the game::base_address from the result to get cleaner output, and show the module?
-						void* dud = stack[i];
+						//void* dud = stack[i];
 						uint64_t offset = reinterpret_cast<uint64_t>(stack[i]) - game::base_address;
 						printf("  0x%016llx\n", offset);
 					}
@@ -275,6 +270,7 @@ namespace patches
 		}
 	};
 
+	/*
 	utils::hook::detour test_hook;
 
 	std::string gscBuffer{};
@@ -282,8 +278,11 @@ namespace patches
 	int test_stub(void* ctx, GscObj23* obj, uint32_t* error)
 	{
 		auto bra = (obj->name & 0x7FFFFFFFFFFFFFFF);
-		if (bra == 7920144868796012888) {
-			printf("ATTEMPTING OVERRIDE\n");
+
+		static const auto bruh = game::iw9::hash_asset("script_13645532f846e433");
+
+		if (bra == 0x3f51a039c4a1a113) {
+			printf("\n\n\nATTEMPTING OVERRIDE FOR\n\n\n");
 			static bool linking{};
 			if (!linking) {
 				linking = true;
@@ -292,9 +291,10 @@ namespace patches
 				{
 					printf("Link custom script...\n");
 					int errd{};
-					test_hook.invoke<int>(ctx, gscBuffer.data(), &errd);
-					printf("End link custom script.\n");
+					auto res = test_hook.invoke<int>(ctx, gscBuffer.data(), &errd);
+					printf("End link custom script: %d\n", res);
 					linking = false;
+					return res;
 				}
 				else {
 					printf("bruh failed bad\n");
@@ -302,7 +302,125 @@ namespace patches
 			}
 		}
 		
+		printf("test_stub 3\n");
+
 		return test_hook.invoke<int>(ctx, obj, error);
+	}
+	*/
+
+	struct custom_text_slot
+	{
+		const char* prefix;       // "MP/NEURA_STR1_"
+		unsigned int id;
+		std::string value;        // the extracted custom text
+		std::string value_copy;   // kept alive for c_str() in the output hook
+	};
+
+	static std::array<custom_text_slot, 17> custom_text_slots = { {
+		{ "MP/NEURA_TITLE_",	790, "", ""},
+		{ "MP/NEURA_INFO_",		791, "", ""},
+		{ "MP/NEURA_ADDITIONAL_",	792, "", ""},
+		{ "MP/NEURA_STR1_",	787, "", ""},
+		{ "MP/NEURA_STR2_",	794, "", ""},
+		{ "MP/NEURA_STR3_",	795, "", ""},
+		{ "MP/NEURA_STR4_",	796, "", ""},
+		{ "MP/NEURA_STR5_",	797, "", ""},
+		{ "MP/NEURA_STR6_",	830, "", ""},
+		{ "MP/NEURA_STR7_",	831, "", ""},
+		{ "MP/NEURA_STR8_",	832, "", ""},
+		{ "MP/NEURA_STR9_",	833, "", ""},
+		{ "MP/NEURA_STR10_",	834, "", ""},
+		{ "MP/NEURA_STR11_",	835, "", ""},
+		{ "MP/NEURA_STR12_",	836, "", ""},
+		{ "MP/NEURA_STR13_",	837, "", ""},
+		{ "MP/NEURA_STR14_",	838, "", ""}
+	} };
+
+	utils::hook::detour NetConstStrings_GetIndexPlusOneFromName_hook;
+	bool NetConstStrings_GetIndexPlusOneFromName(int type, const char* string, unsigned int* outIndex)
+	{
+		bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
+		if (res)
+		{
+			return res;
+		}
+
+		for (auto& slot : custom_text_slots)
+		{
+			if (strstr(string, slot.prefix))
+			{
+				size_t base_len = strlen(slot.prefix) + 1;
+				slot.value = std::string(string + base_len, strlen(string) - base_len);
+
+				// set the out index to our overrided string, and then return true
+				*outIndex = slot.id;
+				return true;
+			}
+		}
+
+		return res;
+	}
+
+	utils::hook::detour NetConstStrings_GetNameFromIndexPlusOne_hook;
+	bool NetConstStrings_GetNameFromIndexPlusOne(int type, const unsigned int index, const char** outName)
+	{
+		bool res = NetConstStrings_GetNameFromIndexPlusOne_hook.invoke<bool>(type, index, outName);
+
+		if (res && (type == 7))
+		{
+			for (auto& slot : custom_text_slots)
+			{
+				if (index == slot.id)
+				{
+					slot.value_copy = slot.value;
+					*outName = slot.value_copy.c_str();
+					break;
+				}
+			}
+		}
+
+		return res;
+	}
+
+	std::unordered_map<std::string, uint64_t> cached_names;
+
+	utils::hook::detour Scr_PeekXHashDvar_hook;
+	uint64_t* Scr_PeekXHashDvar_stub(uint64_t* a1, __int64 scr_context, unsigned int index)
+	{
+		if (index < *(uint32_t*)(scr_context + 49812)) // 49732
+		{
+			auto v6 = *(uint64_t*)(scr_context + 49800) - 16LL * index; // gets the variable at the index (49720)
+			char variable_type = *(char*)(v6 + 8);
+
+			// 9 is dvar hash for IW9 (10 JUP, 11 JUP WZ MOBILE), the normal game logic
+			if (variable_type == 10)
+			{
+				*a1 = *(uint64_t*)v6;
+				return a1;
+			}
+
+			// CastString should be used, but we aren't doing lazy casting and expect only strings
+			if (variable_type == 2)
+			{
+				// get string value easily
+				auto dvar_name_raw = std::string(game::Scr_GetString((game::scrContext_t*)scr_context, 0)); // ok
+				if (cached_names.contains(dvar_name_raw))
+				{
+					*a1 = cached_names[dvar_name_raw];
+					return a1;
+				}
+
+				// convert it to hash, and then store in cache
+				auto hash = game::iw9::hash_dvar(dvar_name_raw);
+				printf("caching dvar -> hash for \"%s\" (%llx)\n", dvar_name_raw.data(), hash);
+				cached_names.insert_or_assign(dvar_name_raw, hash);
+
+				*a1 = hash;
+				return a1;
+			}
+		}
+
+		return Scr_PeekXHashDvar_hook.invoke<uint64_t*>(a1, scr_context, index);
 	}
 
 	class component final : public component_interface
@@ -381,15 +499,25 @@ namespace patches
 
 			batch.add(SETUP_POINTER(DB_GetRawBuffer_call), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D");
 			batch.add(SETUP_POINTER(game::DB_GetRawBuffer), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D", GRAB_CALL);
+
+			// from mw2 plz work
+			batch.add(SETUP_POINTER(game::Scr_PeekXHashDvar), "48 8D ? ? ? 48 8B D3 E8 ? ? ? ? 48 8B D7 48 8B 08 48",
+				SETUP_MOD(add(9).rip()));
+
+			batch.add(SETUP_POINTER(game::Scr_GetString), "48 83 EC ? 44 8B C2 48 8B D1 48 ? ? ? ? E8 ? ? ? ? 8B 08 E8");
 		}
 
 		void post_unpack() override
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
+			// show iprintln messages in console
 			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
-			/*
+			// fix settext
+			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName); // return our hardcoded ID we override
+			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne); // return custom name for index
+
 			scheduler::once([]
 			{
 				static auto version_str = identification::game::get_version(false);
@@ -400,20 +528,18 @@ namespace patches
 				game::Dvar_RegisterString("build_version_full", version_str_full.c_str(), game::DVAR_NOFLAG, "");
 			
 			}, scheduler::main);
-			*/
 
+			// bruh
+			if (game::Scr_PeekXHashDvar)
+				Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
+
+			// TODO
 			/*
-			
-					GSC
-			
-			*/
-
 			// load scripts with uncompressed stack
 			utils::hook::call(DB_GetRawBuffer_call, db_get_raw_buffer_stub_iw9);
 
 			// Return custom or overrided scripts if found
 			//db_find_x_asset_header_hook.create(0x3BB5220_b, db_find_x_asset_header_stub);
-			//utils::hook::call(0x303FF50_b, test_stub);
 
 			// Free our scripts when the game ends
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
@@ -427,6 +553,7 @@ namespace patches
 
 			// Force GSC checksums to be valid
 			//utils::hook::call(game::select(0x1408F2E5D, 0x1400E2D22), server_script_checksum_stub);
+			*/
 		}
 	};
 }

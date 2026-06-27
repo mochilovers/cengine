@@ -20,23 +20,8 @@ namespace game
 		if (!dvar) 
 			return nullptr;
 
-		static const auto& game_ = identification::game::get_target_game().client_name;
-
-		// IW9 ship
-		if (game_ == "iw9-mod"s)
-		{
-			auto dvar_ship_IW9 = reinterpret_cast<game::dvar_t_IW9*>(dvar);
-			return &dvar_ship_IW9->current;
-		}
-
-		// IW8 1.20.4-replay dev
-		if (identification::game::is("1.20.4-replay")) {
-			return &dvar->current;
-		}
-
-		// IW8 ship
-		auto dvar_ship = reinterpret_cast<game::dvar_t_ship*>(dvar);
-		return &dvar_ship->current;
+		auto dvar_ship_IW9 = reinterpret_cast<game::dvar_t_IW9*>(dvar);
+		return &dvar_ship_IW9->current;
 	}
 
 	bool dvar_is_enabled_safe(game::dvar_t* dvar)
@@ -58,45 +43,19 @@ namespace game
 		game::DvarValue value{};
 		value.string = utils::memory::duplicate_string(str); // not sure if needed lmao
 
-		static const auto& game_ = identification::game::get_target_game().client_name;
-		if (game_ == "s4-mod"s)
-		{
-			auto hash = game::hash_scr_dvar(name);
-			return game::Dvar_RegisterVariant_IW9(hash, 9, flags, &value, &domain, desc);
-		}
-		else if (game_ == "iw9-mod"s)
-		{
-			auto hash = game::iw9::hash_dvar(name);
-			return game::Dvar_RegisterVariant_IW9(hash, 10, flags, &value, &domain, desc);
-		}
-
-		return game::Dvar_RegisterVariant(name, utils::string::dvar_checksum(name), 9, flags, &value, &domain, desc);
+		auto hash = game::iw9::hash_dvar(name);
+		return game::Dvar_RegisterVariant_IW9(hash, 10, flags, &value, &domain, desc);
 	}
 
 	dvar_t* Dvar_RegisterBool(const char* name, bool value, DvarFlags flags, const char* desc)
 	{
-		static const auto& game_ = identification::game::get_target_game().client_name;
-		if (game_ == "s4-mod"s)
-		{
-			auto hash = game::hash_scr_dvar(name);
-			return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
-		}
-		else if (game_ == "iw9-mod"s)
-		{
-			auto hash = game::iw9::hash_dvar(name);
-			return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
-		}
-
-		return game::Dvar_RegisterBool_(name, value, flags, desc);
+		auto hash = game::iw9::hash_dvar(name);
+		return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
 	}
 
 	void Dvar_SetBool_Internal(game::dvar_t* dvar, bool value)
 	{
-		static const auto& game_ = identification::game::get_target_game().client_name;
-		if (game_ == "iw8-mod"s)
-			game::Dvar_SetBool_Internal_IW8(dvar, value);
-		else
-			game::Dvar_SetBool_Internal_IW9(dvar, value, 0); // changed for IW9 in S4 too, probably source
+		game::Dvar_SetBool_Internal_IW9(dvar, value, 0);
 	}
 
 	int Cmd_Argc()
