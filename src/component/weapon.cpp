@@ -28,11 +28,6 @@ namespace weapon
 		return *reinterpret_cast<void**>(reinterpret_cast<std::uint8_t*>(pm) + pmove_weaponMap_offset);
 	}
 
-	game::SprintState* get_sprint_state_ptr(game::pmove_t* pm)
-	{
-		return reinterpret_cast<game::SprintState*>(reinterpret_cast<std::uint8_t*>(pm->ps) + ps_sprintState_offset);
-	}
-
 	game::PlayerActiveWeaponState get_weap_state(game::pmove_t* pm, int index)
 	{
 		return *reinterpret_cast<game::PlayerActiveWeaponState*>(reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + (index * sizeof(game::PlayerActiveWeaponState)));
@@ -153,11 +148,7 @@ namespace weapon
 			}
 		}
 
-		const auto game_ = identification::game::get_target_game().client_name;
-		if (game_ != "iw9-mod"s)
-		{
-			canzooms_check(pm);
-		}
+		canzooms_check(pm);
 
 		PM_Weapon_hook.invoke<void>(pm, pml);
 	}
@@ -178,49 +169,20 @@ namespace weapon
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
-
 			batch.add(SETUP_POINTER(game::PM_Weapon_sig),
 				"48 8B D5 48 8B CF E8 ? ? ? ? 48 8B 4F 08 4C 8B ?? 24",
 				SETUP_MOD(add(7).rip())); // IW8, S4, IW9
 
-			if (game_ == "iw8-mod"s)
-			{
-				// all of iw8 to be reliable
-				batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
-					"45 8B ?? ?? 8B ?? 48 8B ?? E8 ?? ?? ?? 00 48 8B 8F ?? ?? 00 00 48 8B ?? 41",
-					SETUP_MOD(add(10).rip()));
-			}
-			else if (game_ == "s4-mod"s)
-			{
-				// s4 is weird idk
-				batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
-					"E8 ? ? FE FF ? C0 0F 85 ? ? 00 00 48 89 ? 24 ? ? 00 00",
-					GRAB_CALL);
-			}
-			else
-			{
-				// IW9 (not atm but its found in ida? wut)
-				batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
-					"48 8B F9 E8 ? ? FE FF 84 C0 0F 85 ? ? 00 00 48 89 9C 24 48 01",
-					SETUP_MOD(add(4).rip()));
-			}
+			batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
+				"48 8B F9 E8 ? ? ? ? 84 C0 0F 85 ? ? 00 00 48 89 9C 24 ? ? 00 00 B9 50 00 00 00",
+				SETUP_MOD(add(4).rip()));
 
 			batch.add(SETUP_POINTER(game::PM_IsSprinting),
-				"8B 81 ? ? 00 00 85 C0 74 0B 3B 81 ? ? 00 00 7E 03 B0 01 C3");
+				"8B 81 ? ? 00 00 85 C0 74 ? 3B 81 ? ? 00 00 0F");
 
-			if (identification::game::is("1.20.4-replay"))
-			{
-				batch.add(SETUP_POINTER(game::PM_BeginWeaponChange_sig),
-					"C6 44 24 20 01 48 8B ? 48 8B ? E8",
-					SETUP_MOD(add(12).rip()));
-			}
-			else
-			{
-				batch.add(SETUP_POINTER(game::PM_BeginWeaponChange_sig),
-					"C6 44 24 20 01 48 8B ? 48 8B ? E8 ? ? ? ? 48 8B ? ? ? 48 8B ? ? ? 48 83 ? ? 5F",
-					SETUP_MOD(add(12).rip()));
-			}
+			batch.add(SETUP_POINTER(game::PM_BeginWeaponChange_sig),
+				"48 8B CE 4C 8B 44 24 48 88 44 24 20 E8 ? ? ? ? 48 83 C4 78 41",
+				SETUP_MOD(add(13).rip()));
 
 			batch.add(SETUP_POINTER(game::CG_UpdateViewWeaponAnim),
 				"E8 ? ? ? ? E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB 48 83 C4 20",
@@ -232,18 +194,7 @@ namespace weapon
 
 			// B8 00 ? ? ? 85 ? B9 01 00 00 00 0F on all builds
 			batch.add(SETUP_POINTER(game::PM_GetWeaponFireButton_sig),
-				"B8 00 ? ? ? 85 ? B9 01 00 00 00 0F",
-				[](memory::scanned_result<void> r) {
-					std::uintptr_t offset = 0;
-					while (true) {
-						offset++;
-						auto buf = r.sub(offset).as<std::uint8_t*>();
-						if (buf[0] == 0x48 && buf[1] == 0x89 && buf[2] == 0x5C && buf[3] == 0x24 && buf[4] == 0x08) {
-							break;
-						}
-					}
-					return r.sub(offset);
-				});
+				"E8 ? ? ? ? 8B C8 BE 00 00 00 80 83 E1 1F 8B", GRAB_CALL);
 
 			batch.add(SETUP_POINTER(game::BG_GetCurrentWeaponForPlayer_sig),
 				"48 8B 51 08 48 8B 89 ? ? 00 00 E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 85 C0 B9 18 00 00 00 BA 16 00 00 00 0F 44 CA",
@@ -265,22 +216,6 @@ namespace weapon
 				"4D 8B ? 48 8B ? ? ? 00 00 ? 8B ? E8 ? ? ? ? 85 C0 78 ?? 48",
 				SETUP_OFFSET_MOD(add(6).as<std::uint32_t&>()));
 
-			/*
-			if (identification::game::is("1.20.4-replay"))
-			{
-				batch.add(SETUP_OFFSET(pmove_weapState_offset),
-					"44 89 ? ? ? 00 00 48 8D 0D ? ? ? ? 44 89 ? ? ? 00 00 0F",
-					SETUP_OFFSET_MOD(add(3).as<std::uint32_t&>() - 36));
-			}
-			else // ship
-			{
-				// 83 ? ? ? ? ? ? 48 8B ? E8 ? ? ? FF 84 setspawnweapon gsc func
-				batch.add(SETUP_OFFSET(pmove_weapState_offset),
-					"89 ? ? ? 00 00 48 8D 0D ? ? ? ? 89 ? ? ? 00 00 0F",
-					SETUP_OFFSET_MOD(add(2).as<std::uint32_t&>() - 36));
-			}
-			*/
-
 			// this seems to work for every game lol
 			batch.add(SETUP_OFFSET(pmove_weapState_offset),
 				"8B 89 ? ? 00 00 8B D1 44 8B 83 ? ? 00 00 0F",
@@ -288,9 +223,9 @@ namespace weapon
 
 			// ps_sprintState_offset: cmp [rbx+disp32], 0 — disp at byte 12
 			// 1.20: 0x31C, 1.38: 0x32C — single sig covers both
-			batch.add(SETUP_OFFSET(ps_sprintState_offset),
-				"F6 ? 10 02 0F ? ? ? 00 00 ? BB ? ? 00 00 00 0F 85",
-				SETUP_OFFSET_MOD(add(12).as<std::uint32_t&>()));
+			//batch.add(SETUP_OFFSET(ps_sprintState_offset),
+			//	"F6 ? 10 02 0F ? ? ? 00 00 ? BB ? ? 00 00 00 0F 85",
+			//	SETUP_OFFSET_MOD(add(12).as<std::uint32_t&>()));
 		}
 
 		void post_unpack() override
@@ -308,6 +243,7 @@ namespace weapon
 			if (nop_target_1)
 				utils::hook::nop(nop_target_1, 3);
 
+			// TODO: canzooms broken
 			if (game::PM_Weapon_sig)
 				PM_Weapon_hook.create(game::PM_Weapon_sig, PM_Weapon_stub);
 
@@ -324,4 +260,4 @@ namespace weapon
 	};
 }
 
-//REGISTER_COMPONENT(weapon::component)
+REGISTER_COMPONENT(weapon::component)

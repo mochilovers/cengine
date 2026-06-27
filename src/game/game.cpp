@@ -47,10 +47,17 @@ namespace game
 		return game::Dvar_RegisterVariant_IW9(hash, 10, flags, &value, &domain, desc);
 	}
 
-	dvar_t* Dvar_RegisterBool(const char* name, bool value, DvarFlags flags, const char* desc)
+	dvar_t* Dvar_RegisterBool(const char* name, bool val, DvarFlags flags, const char* desc)
 	{
+		//auto hash = game::iw9::hash_dvar(name);
+		//return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
+
+		game::DvarLimits domain{};
+		game::DvarValue value{};
+		value.enabled = val; // not sure if needed lmao
+
 		auto hash = game::iw9::hash_dvar(name);
-		return game::Dvar_RegisterBool_IW9(hash, value, flags, desc);
+		return game::Dvar_RegisterVariant_IW9(hash, 0, flags, &value, &domain, desc);
 	}
 
 	void Dvar_SetBool_Internal(game::dvar_t* dvar, bool value)
