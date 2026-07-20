@@ -44,121 +44,43 @@ namespace patches
 		return game::Core_strcpy_va(a1, a2, a3, a4);
 	}
 
-	std::unordered_map<std::string, game::RawFile*> loaded_scripts;
-
-	game::RawFile* get_loaded_script(const std::string& name)
+	struct GscObj23 
 	{
-		const auto itr = loaded_scripts.find(name);
-		return (itr == loaded_scripts.end()) ? nullptr : itr->second;
-	}
+		uint8_t magic[8];
+		uint64_t name;
+		uint16_t unk10;
+		uint16_t animtree_use_count;
+		uint16_t animtree_count;
+		uint16_t unk16;
+		uint16_t export_count;
+		uint16_t fixup_count;
+		uint16_t unk1C;
+		uint16_t imports_count;
+		uint16_t includes_count;
+		uint16_t unk22;
+		uint16_t string_count;
+		uint16_t unk26;
+		uint16_t unk28;
+		uint16_t unk2A;
+		uint32_t animtree_use_offset;
+		uint32_t animtree_offset;
+		uint32_t cseg_offset;
+		uint32_t cseg_size;
+		uint32_t unk3C;
+		uint32_t export_offset;
+		uint32_t fixup_offset;
+		uint32_t size1;
+		uint32_t import_table;
+		uint32_t include_table;
+		uint32_t size2;
+		uint32_t string_table;
+		uint32_t unk5C;
 
-	void print_loading_script(const std::string& name)
-	{
-		printf("Loading GSC script '%s'\n", name.data());
-	}
-
-	void load_script(std::string& name, const std::string& data, const bool is_custom)
-	{
-		const auto host_path = (utils::nt::library{}.get_folder() / "neura/").generic_string();
-		printf("host_path: %s\n", host_path.data());
-
-		auto i = name.find(host_path);
-		if (i != std::string::npos)
-		{
-			name.erase(i, host_path.length());
+		uint64_t GetMagic() {
+			return *reinterpret_cast<uint64_t*>(magic);
 		}
+	};
 
-		auto base_name = name;
-		if (!utils::string::ends_with(name, ".gsc"))
-		{
-			printf("GSC script '%s' failed to load due to invalid suffix.\n", name.data());
-			return;
-		}
-
-		if (is_custom)
-		{
-			// .gsc suffix will be added back by Scr_LoadScript
-			base_name = name.substr(0, name.size() - 4);
-			if (base_name.empty())
-			{
-				printf("GSC script '%s' failed to load due to invalid name.\n", name.data());
-				return;
-			}
-		}
-
-		auto* raw_file = allocator.allocate<game::RawFile>();
-		// use script name with .gsc suffix for DB_FindXAssetHeader hook
-		raw_file->name = allocator.duplicate_string(name);
-		raw_file->buffer = allocator.duplicate_string(data);
-		raw_file->len = static_cast<int>(data.length());
-
-		printf("adding \"%s\" to loaded scripts\n", name.data());
-		loaded_scripts[name] = raw_file;
-
-		if (is_custom)
-		{
-			auto script_hash = game::iw9::hash_asset(name);
-			script_hashes.insert_or_assign(script_hash, name);
-			game::Scr_LoadScript_JUP(game::ScriptContext_Server(), script_hash, false);
-			printf("2 \n");
-		}
-	}
-
-	void load_scripts_folder(const std::string& script_dir, const bool is_custom)
-	{
-		if (!utils::io::directory_exists(script_dir))
-		{
-			return;
-		}
-
-		const auto scripts = utils::io::list_files(script_dir);
-
-		std::error_code e;
-		for (const auto& script : scripts)
-		{
-			std::string data;
-			auto script_file = script.generic_string();
-			if (!std::filesystem::is_directory(script, e) && utils::io::read_file(script_file, &data))
-			{
-				print_loading_script(script_file);
-				load_script(script_file, data, is_custom);
-				continue;
-			}
-
-			// Do not traverse directories for custom scripts.
-			if (std::filesystem::is_directory(script, e) && !is_custom)
-			{
-				load_scripts_folder(script_file, is_custom);
-			}
-		}
-	}
-
-	void load_scripts()
-	{
-		printf("load_scripts\n");
-
-		const utils::nt::library host{};
-
-		const auto neura_folder = host.get_folder() / "neura";
-		printf("neura_folder: %s\n", neura_folder.generic_string().data());
-
-		const auto load = [&neura_folder](const std::filesystem::path& folder, const bool is_custom)
-		{
-			load_scripts_folder((neura_folder / folder).string(), is_custom);
-		};
-
-		// scripts folder is for overriding stock scripts the game uses
-		load("scripts", false);
-
-		// custom_scripts is for loading completely custom scripts the game doesn't use
-		load("custom_scripts", true);
-	}
-
-	// forward decl; full definition is below (only a pointer is needed here)
-	struct GscObj23;
-
-	// XAsset layout the engine expects for asset type 69 (GscObj/ScriptFile).
-	// GetGscObj reads the pointer at header+0x10 and magic-checks it.
 	struct GscObjAsset
 	{
 		uint64_t name;      // script name hash
@@ -170,19 +92,13 @@ namespace patches
 
 	struct custom_gsc_script
 	{
-		std::string data;        // raw .gscc bytes (keeps buffer source alive; optional after copy)
-		GscObjAsset* asset;      // synthetic header, allocated from `allocator`
+		std::string data; 
+		GscObjAsset* asset; 
 	};
 	static std::unordered_map<std::uint64_t, custom_gsc_script> custom_gsc_scripts; // key: name hash (63-bit masked)
 
-	// Dedicated allocator for synthetic custom GSC headers. Kept separate from the
-	// shared `allocator` so a link-cycle reset never disturbs other systems.
 	static utils::memory::allocator custom_gsc_allocator;
 
-	// Custom script region carved from the TAIL of the engine's reserved script
-	// memory. Pages there are reserved-but-uncommitted at boot, so we commit them
-	// ourselves. Any pointer inside [base, base+reserved) passes the VM's codepos
-	// validator, which is why placing custom bytecode here is safe.
 	static uint8_t* custom_region_base = nullptr;
 	static uint8_t* custom_region_cursor = nullptr;
 	constexpr size_t custom_region_size = 0x400000; // 4MB
@@ -227,9 +143,6 @@ namespace patches
 		return true;
 	}
 
-	// Scan neura/custom_scripts/*.gscc into the committed script-memory region and
-	// register a synthetic type69 header for each. Their bytecode must live inside
-	// script memory so the VM codepos validator accepts it. Never touches asset->len.
 	void load_custom_gsc_scripts()
 	{
 		if (!ensure_custom_region())
@@ -261,9 +174,10 @@ namespace patches
 			}
 
 			const auto stem = entry.stem().string();
-			if (stem.size() != 16 ||
+			if (stem.empty() || stem.size() > 16 ||
 				stem.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
 			{
+				printf("custom gsc '%s' does not have a hex-hash filename, skipping\n", stem.data());
 				continue;
 			}
 
@@ -315,6 +229,8 @@ namespace patches
 		}
 	}
 
+	bool probing_gsc_includes = false;
+
 	utils::hook::detour db_find_x_asset_header_hook;
 	game::RawFile_IW9_test* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
 	{
@@ -326,9 +242,7 @@ namespace patches
 			return asset_header;
 		}
 
-		//printf("db_find_x_asset_header_stub: checking loaded script for %llu\n", name);
-
-		// Serve any custom script we placed in the committed script-memory region.
+		// serve any custom script we placed in the committed script-memory region.
 		const auto masked = name & 0x7FFFFFFFFFFFFFFF;
 		const auto custom_itr = custom_gsc_scripts.find(masked);
 		if (custom_itr != custom_gsc_scripts.end())
@@ -336,32 +250,23 @@ namespace patches
 			return reinterpret_cast<game::RawFile_IW9_test*>(custom_itr->second.asset);
 		}
 
-		// Debug aid: when the game requests a type69 asset we don't have and the
-		// stock lookup came back empty, print the masked hash so the user can learn
-		// the include-hash the engine linker wants for their #using line.
+		auto* miss_asset = reinterpret_cast<GscObjAsset*>(asset_header);
+		if ((!miss_asset || !miss_asset->buffer) && !probing_gsc_includes)
 		{
-			auto* miss_asset = reinterpret_cast<GscObjAsset*>(asset_header);
-			if (!miss_asset || !miss_asset->buffer)
-			{
-				printf("type69 miss: %llx\n", masked);
-			}
+			printf("type69 miss: %llx\n", masked);
 		}
 
-		// Customs are no longer injected here; they are scanned by
-		// load_custom_gsc_scripts and force-linked from link_forced_includes_stub.
 		return asset_header;
 	}
 
-	// ScrLinker::LinkForcedIncludes runs once per script-load cycle (every map
-	// load / map restart). Reset our custom state here so each cycle re-reads all
-	// .gscc from disk - new script versions without a game restart.
 	utils::hook::detour link_forced_includes_hook;
 	__int64 link_forced_includes_stub(void* linker, bool errors_are_fatal)
 	{
-		// fresh state every script-load cycle -> hot reload from disk
 		custom_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
 		custom_region_cursor = custom_region_base; // ok if both null
+
+		// load the scripts
 		load_custom_gsc_scripts();
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
@@ -374,6 +279,49 @@ namespace patches
 			return result;
 		}
 
+		// Pre-resolve every #using include of our custom scripts before force
+		// linking. Lobby/front-end script-load cycles run without the mp map
+		// fastfiles, so stock scripts our customs include (e.g. scripts/mp/
+		// hud_util) are absent there - force-linking would fail and retrigger
+		// the load cycle forever. Compiled gscc header: include count is a
+		// uint16 at +0x20, include table offset a uint32 at +0x50, table
+		// entries are uint64 name hashes.
+		const auto db_find_x_asset_header = reinterpret_cast<GscObjAsset * (__fastcall*)(int, uint64_t, int)>(0x3BB5210_b);
+		auto deps_ok = true;
+		probing_gsc_includes = true;
+		for (const auto& [masked_hash, script] : custom_gsc_scripts)
+		{
+			const auto* buffer = reinterpret_cast<const uint8_t*>(script.asset->buffer);
+			const auto include_count = *reinterpret_cast<const uint16_t*>(buffer + 0x20);
+			const auto include_offset = *reinterpret_cast<const uint32_t*>(buffer + 0x50);
+
+			if (include_offset + include_count * sizeof(uint64_t) > script.asset->len)
+			{
+				printf("gsc: custom script %llx has bogus include table, skipping custom link\n", script.asset->name);
+				deps_ok = false;
+				continue;
+			}
+
+			const auto* includes = reinterpret_cast<const uint64_t*>(buffer + include_offset);
+			for (uint16_t i = 0; i < include_count; ++i)
+			{
+				// our own detour serves custom-to-custom includes here
+				const auto* dep = db_find_x_asset_header(69, includes[i], 0);
+				if (!dep || !dep->buffer)
+				{
+					printf("gsc: include %llx not loaded yet (lobby?), skipping custom link this cycle\n",
+						includes[i] & 0x7FFFFFFFFFFFFFFF);
+					deps_ok = false;
+				}
+			}
+		}
+		probing_gsc_includes = false;
+
+		if (!deps_ok)
+		{
+			return result;
+		}
+
 		const auto scr_linker_link = reinterpret_cast<__int64(__fastcall*)(void*, uint64_t, int)>(0x3040040_b);
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
@@ -382,30 +330,6 @@ namespace patches
 		}
 
 		return result;
-	}
-
-	void clear_script_memory()
-	{
-		loaded_scripts.clear();
-		allocator.clear();
-	}
-
-	utils::hook::detour g_main_mp_shutdowngame_hook;
-	void g_main_mp_shutdowngame_stub(bool full_clear)
-	{
-		g_main_mp_shutdowngame_hook.invoke<void>(full_clear);
-		if (full_clear)
-			clear_script_memory();
-	}
-
-	void begin_load_scripts_stub(game::scrContext_t* ctx)
-	{
-		game::Scr_BeginLoadScripts(ctx);
-
-		if (!game::Com_FrontEnd_IsInFrontEnd())
-		{
-			load_scripts();
-		}
 	}
 
 	utils::hook::detour db_get_raw_buffer_hook;
@@ -421,80 +345,6 @@ namespace patches
 
 		db_get_raw_buffer_hook.invoke<void>(rawfile, buf, size);
 	}
-
-	struct GscObj23 {
-		uint8_t magic[8];
-		uint64_t name;
-		uint16_t unk10;
-		uint16_t animtree_use_count;
-		uint16_t animtree_count;
-		uint16_t unk16;
-		uint16_t export_count;
-		uint16_t fixup_count;
-		uint16_t unk1C;
-		uint16_t imports_count;
-		uint16_t includes_count;
-		uint16_t unk22;
-		uint16_t string_count;
-		uint16_t unk26;
-		uint16_t unk28;
-		uint16_t unk2A;
-		uint32_t animtree_use_offset;
-		uint32_t animtree_offset;
-		uint32_t cseg_offset;
-		uint32_t cseg_size;
-		uint32_t unk3C;
-		uint32_t export_offset;
-		uint32_t fixup_offset;
-		uint32_t size1;
-		uint32_t import_table;
-		uint32_t include_table;
-		uint32_t size2;
-		uint32_t string_table;
-		uint32_t unk5C;
-
-		uint64_t GetMagic() {
-			return *reinterpret_cast<uint64_t*>(magic);
-		}
-	};
-
-	/*
-	utils::hook::detour test_hook;
-
-	std::string gscBuffer{};
-
-	int test_stub(void* ctx, GscObj23* obj, uint32_t* error)
-	{
-		auto bra = (obj->name & 0x7FFFFFFFFFFFFFFF);
-
-		static const auto bruh = game::iw9::hash_asset("script_13645532f846e433");
-
-		if (bra == 0x3f51a039c4a1a113) {
-			printf("\n\n\nATTEMPTING OVERRIDE FOR\n\n\n");
-			static bool linking{};
-			if (!linking) {
-				linking = true;
-
-				if (utils::io::read_file("neura/custom_scripts/compiled.gscc", &gscBuffer))
-				{
-					printf("Link custom script...\n");
-					int errd{};
-					auto res = test_hook.invoke<int>(ctx, gscBuffer.data(), &errd);
-					printf("End link custom script: %d\n", res);
-					linking = false;
-					return res;
-				}
-				else {
-					printf("bruh failed bad\n");
-				}
-			}
-		}
-		
-		printf("test_stub 3\n");
-
-		return test_hook.invoke<int>(ctx, obj, error);
-	}
-	*/
 
 	struct custom_text_slot
 	{
@@ -685,10 +535,8 @@ namespace patches
 			batch.add(SETUP_POINTER(game::Scr_BeginLoadScripts),
 				"48 89 5C 24 08 57 48 83 EC 20 48 8B D9 C6 81 ? ? ? ? 01 E8");
 
-			//batch.add(SETUP_POINTER(DB_GetRawBuffer_call), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D");
 			batch.add(SETUP_POINTER(game::DB_GetRawBuffer), "E8 ? ? ? ? 48 8B 8D ? ? 00 00 33 D2 E8 ? ? ? ? 4C 8D ? ? 4C 8D", GRAB_CALL);
 
-			// from mw2 plz work
 			batch.add(SETUP_POINTER(game::Scr_PeekXHashDvar), "48 8D ? ? ? 48 8B D3 E8 ? ? ? ? 48 8B D7 48 8B 08 48",
 				SETUP_MOD(add(9).rip()));
 
@@ -717,35 +565,17 @@ namespace patches
 			
 			}, scheduler::main);
 
-			// bruh
 			if (game::Scr_PeekXHashDvar)
 				Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
 
-			// TODO
 			// load scripts with uncompressed stack
 			db_get_raw_buffer_hook.create(game::DB_GetRawBuffer, db_get_raw_buffer_stub_iw9);
 
-			// Return custom or overrided scripts if found
+			// return custom or overrided scripts if found
 			db_find_x_asset_header_hook.create(0x3BB5220_b, db_find_x_asset_header_stub);
 
-			// Hot reload: reset custom GSC state at the start of every script-load
-			// cycle so map (re)loads re-read all .gscc from disk (no game restart).
+			// reset custom GSC state at the start of every script load cycle
 			link_forced_includes_hook.create(0x3040110_b, link_forced_includes_stub);
-
-			// gscBuffer
-
-			// Free our scripts when the game ends
-			//g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
-
-			// Load our custom/overriding scripts (TODO multi version)
-			//utils::hook::call(0x8215AD9_b, begin_load_scripts_stub);
-			//utils::hook::call(0x8871D72_b, begin_load_scripts_stub);
-
-			// t
-			//test_hook.create(0x30401F0_b, test_stub);
-
-			// Force GSC checksums to be valid
-			//utils::hook::call(game::select(0x1408F2E5D, 0x1400E2D22), server_script_checksum_stub);
 		}
 	};
 }
