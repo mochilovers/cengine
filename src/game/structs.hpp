@@ -501,13 +501,19 @@ namespace game
 		const char* buffer;
 	};
 
+	struct RawFile_IW9_test
+	{
+		uint64_t name;
+		__int64 len; // 8
+		const char* buffer; // 16
+	};
+
 	struct RawFile_IW9
 	{
-		const char* name; // 0
+		uint64_t name; // 0
 		int pad; // 8
 		int compressedLen; // 12
-		int len; // 16
-		int bruh; // 20
+		 __int64 len; // 16
 		const char* buffer; // 24
 	}; // 32
 

@@ -63,6 +63,10 @@ namespace command
 			batch.add(SETUP_POINTER(game::Cmd_AddCommandInternal),
 				"4C 8D 05 ? ? ? ? 48 8D 15 ? ? 00 00 48 8D 0D ? ? ? ? E8 ? ? ? 00",
 				SETUP_MOD(add(22).rip()));
+
+			batch.add(SETUP_POINTER(game::cmd_args),
+				"48 63 ? ? ? ? ? 48 8d ? ? ? ? ? 83 ? ? ? ? 7C 44",
+				SETUP_MOD(add(3).rip()));
 		}
 
 		void post_start() override
