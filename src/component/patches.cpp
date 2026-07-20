@@ -10,6 +10,9 @@
 #include <utils/memory.hpp>
 #include <utils/string.hpp>
 #include <utils/io.hpp>
+#include <utils/nt.hpp>
+
+#include <resource.hpp>
 
 #include <inttypes.h>
 
@@ -143,6 +146,200 @@ namespace patches
 		return true;
 	}
 
+	constexpr uint64_t gscc_magic = 0x00000A0D4353478Bull;
+
+	bool extract_resource(int id, const std::string& out_path)
+	{
+		const auto self = utils::nt::library::get_by_address(reinterpret_cast<void*>(&extract_resource));
+		auto* const mod = self.get_handle();
+
+		auto* const res = FindResourceA(mod, MAKEINTRESOURCEA(id), reinterpret_cast<LPCSTR>(RT_RCDATA));
+		if (!res)
+		{
+			printf("gsc: embedded resource %d not found\n", id);
+			return false;
+		}
+
+		const auto res_size = SizeofResource(mod, res);
+		if (res_size == 0)
+		{
+			printf("gsc: embedded resource %d is empty\n", id);
+			return false;
+		}
+
+		std::error_code ec;
+		if (std::filesystem::exists(out_path, ec) &&
+			std::filesystem::file_size(out_path, ec) == res_size && !ec)
+		{
+			return true;
+		}
+
+		auto* const handle = LoadResource(mod, res);
+		if (!handle)
+		{
+			printf("gsc: failed to load embedded resource %d\n", id);
+			return false;
+		}
+
+		auto* const ptr = LockResource(handle);
+		if (!ptr)
+		{
+			printf("gsc: failed to lock embedded resource %d\n", id);
+			return false;
+		}
+
+		if (!utils::io::write_file(out_path, std::string(static_cast<const char*>(ptr), res_size)))
+		{
+			printf("gsc: failed to write %s\n", out_path.data());
+			return false;
+		}
+
+		printf("gsc: extracted %s (%u bytes)\n", out_path.data(), res_size);
+		return true;
+	}
+
+	bool ensure_acts_tools()
+	{
+		static bool ok_once = false;
+		if (ok_once)
+		{
+			return true;
+		}
+
+		utils::io::create_directory("neura/tools");
+
+		if (extract_resource(RES_ACTS_EXE, "neura/tools/acts.exe") &&
+			extract_resource(RES_ACTS_COMMON_DLL, "neura/tools/acts-common.dll"))
+		{
+			ok_once = true;
+			return true;
+		}
+
+		printf("gsc: acts tools unavailable - place acts.exe + acts-common.dll in neura\\tools "
+			"(https://github.com/ate47/atian-cod-tools)\n");
+		return false;
+	}
+
+	// run acts gscc synchronously, capture stdout+stderr, return exit code (or -1 on spawn failure)
+	int run_acts_compile(const std::string& source_abs, const std::string& out_abs_no_ext,
+		const std::string& asset_name, std::string& output)
+	{
+		std::error_code ec;
+		const auto acts_abs = std::filesystem::absolute("neura/tools/acts.exe", ec).string();
+		const auto tools_dir = std::filesystem::absolute("neura/tools", ec).string();
+
+		std::string cmd = "\"" + acts_abs + "\" gscc \"" + source_abs + "\" -o \"" +
+			out_abs_no_ext + "\" -g mwiii --name \"" + asset_name + "\"";
+
+		SECURITY_ATTRIBUTES sa{};
+		sa.nLength = sizeof(sa);
+		sa.bInheritHandle = TRUE;
+		sa.lpSecurityDescriptor = nullptr;
+
+		HANDLE read_pipe = nullptr;
+		HANDLE write_pipe = nullptr;
+		if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
+		{
+			printf("gsc: CreatePipe failed (%lu)\n", GetLastError());
+			return -1;
+		}
+		// parent's read end must not be inherited by the child
+		SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+
+		STARTUPINFOA startup{};
+		startup.cb = sizeof(startup);
+		startup.dwFlags = STARTF_USESTDHANDLES;
+		startup.hStdOutput = write_pipe;
+		startup.hStdError = write_pipe;
+		startup.hStdInput = nullptr;
+
+		PROCESS_INFORMATION proc_info{};
+
+		std::string cmd_mutable = cmd; // CreateProcessA needs a writable buffer
+		const BOOL spawned = CreateProcessA(nullptr, cmd_mutable.data(), nullptr, nullptr, TRUE,
+			CREATE_NO_WINDOW, nullptr, tools_dir.c_str(), &startup, &proc_info);
+
+		if (!spawned)
+		{
+			printf("gsc: CreateProcessA failed for acts (%lu)\n", GetLastError());
+			CloseHandle(read_pipe);
+			CloseHandle(write_pipe);
+			return -1;
+		}
+
+		// parent doesn't write; close the write end so ReadFile sees EOF at child exit
+		CloseHandle(write_pipe);
+
+		char buf[4096];
+		DWORD read = 0;
+		while (ReadFile(read_pipe, buf, sizeof(buf), &read, nullptr) && read > 0)
+		{
+			output.append(buf, read);
+		}
+		CloseHandle(read_pipe);
+
+		int exit_code = -1;
+		if (WaitForSingleObject(proc_info.hProcess, 30000) == WAIT_TIMEOUT)
+		{
+			printf("gsc: acts compile timed out, terminating\n");
+			TerminateProcess(proc_info.hProcess, 1);
+			exit_code = -1;
+		}
+		else
+		{
+			DWORD code = 0;
+			if (GetExitCodeProcess(proc_info.hProcess, &code))
+			{
+				exit_code = static_cast<int>(code);
+			}
+		}
+
+		CloseHandle(proc_info.hProcess);
+		CloseHandle(proc_info.hThread);
+		return exit_code;
+	}
+
+	void place_custom_gsc(std::string data, const std::string& display_name)
+	{
+		if (data.size() < 0x60 ||
+			*reinterpret_cast<const uint64_t*>(data.data()) != gscc_magic)
+		{
+			printf("custom gsc '%s' is not a compiled jup gscc (bad magic), skipping\n",
+				display_name.data());
+			return;
+		}
+
+		const auto hash = *reinterpret_cast<const uint64_t*>(data.data() + 8);
+
+		const auto region_end = custom_region_base + custom_region_size;
+
+		custom_region_cursor = reinterpret_cast<uint8_t*>(
+			(reinterpret_cast<uintptr_t>(custom_region_cursor) + 7) & ~uintptr_t(7));
+
+		if (custom_region_cursor + data.size() > region_end)
+		{
+			printf("custom gsc '%s' does not fit in region (%zu needed, %zu free), skipping\n",
+				display_name.data(), data.size(),
+				static_cast<size_t>(region_end - custom_region_cursor));
+			return;
+		}
+
+		std::memcpy(custom_region_cursor, data.data(), data.size());
+
+		auto* custom_asset = custom_gsc_allocator.allocate<GscObjAsset>();
+		custom_asset->name = hash;
+		custom_asset->len = static_cast<uint32_t>(data.size());
+		custom_asset->buffer = reinterpret_cast<GscObj23*>(custom_region_cursor);
+
+		const auto size = data.size();
+		printf("custom gsc '%s' -> %llx placed in region (%zu bytes @ %p)\n",
+			display_name.data(), hash, size, custom_region_cursor);
+
+		custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset };
+
+		custom_region_cursor += size;
+	}
+
 	void load_custom_gsc_scripts()
 	{
 		if (!ensure_custom_region())
@@ -157,7 +354,9 @@ namespace patches
 			return;
 		}
 
-		const auto region_end = custom_region_base + custom_region_size;
+		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
+		utils::io::create_directory(compiled_dir);
+
 		const auto custom_files = utils::io::list_files(custom_dir);
 
 		std::error_code ec;
@@ -165,67 +364,88 @@ namespace patches
 		{
 			if (std::filesystem::is_directory(entry, ec))
 			{
+				continue; // skips the 'compiled' subdir too
+			}
+
+			const auto ext = entry.extension();
+
+			if (ext == ".gscc")
+			{
+				std::string data;
+				if (!utils::io::read_file(entry.generic_string(), &data))
+				{
+					printf("custom gsc '%s' failed to read, skipping\n", entry.stem().string().data());
+					continue;
+				}
+
+				place_custom_gsc(std::move(data), entry.stem().string());
 				continue;
 			}
 
-			if (entry.extension() != ".gscc")
+			if (ext == ".gsc")
 			{
+				const auto stem = utils::string::to_lower(entry.stem().string());
+				const auto source_abs = std::filesystem::absolute(entry, ec).string();
+				const auto cache_path = compiled_dir + "/" + stem + ".gscc";
+				const auto cache_no_ext = std::filesystem::absolute(
+					std::filesystem::path(compiled_dir) / stem, ec).string();
+
+				std::error_code cec;
+				bool needs_compile = !std::filesystem::exists(cache_path, cec);
+				if (!needs_compile)
+				{
+					const auto src_time = std::filesystem::last_write_time(entry, cec);
+					const auto cache_time = std::filesystem::last_write_time(cache_path, cec);
+					needs_compile = !cec && src_time > cache_time;
+				}
+
+				if (needs_compile)
+				{
+					if (!ensure_acts_tools())
+					{
+						printf("gsc: skipping %s.gsc (acts tools unavailable)\n", stem.data());
+						continue;
+					}
+
+					std::string acts_output;
+					const auto asset_name = "custom_scripts/" + stem + ".gsc";
+					const auto exit_code = run_acts_compile(source_abs, cache_no_ext, asset_name, acts_output);
+
+					// echo acts output, filtering noise banners
+					for (const auto& line : utils::string::split(acts_output, '\n'))
+					{
+						if (line.empty()) continue;
+						if (line.find("Atian tools") != std::string::npos) continue;
+						if (line.find("Can't use updater") != std::string::npos) continue;
+						printf("acts: %s\n", line.data());
+					}
+
+					const bool have_cache = std::filesystem::exists(cache_path, cec);
+					if (exit_code != 0 || !have_cache)
+					{
+						printf("gsc: compile FAILED for %s.gsc\n", stem.data());
+						if (have_cache)
+						{
+							printf("gsc: using last good compile for %s.gsc\n", stem.data());
+						}
+						else
+						{
+							continue;
+						}
+					}
+				}
+
+				std::string data;
+				if (!utils::io::read_file(cache_path, &data))
+				{
+					printf("custom gsc '%s' failed to read compiled output, skipping\n", stem.data());
+					continue;
+				}
+
+				place_custom_gsc(std::move(data), stem);
 				continue;
 			}
 
-			const auto stem = entry.stem().string();
-			if (stem.empty() || stem.size() > 16 ||
-				stem.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
-			{
-				printf("custom gsc '%s' does not have a hex-hash filename, skipping\n", stem.data());
-				continue;
-			}
-
-			std::uint64_t hash = 0;
-			try
-			{
-				hash = std::stoull(stem, nullptr, 16);
-			}
-			catch (const std::exception&)
-			{
-				printf("custom gsc '%s' has an invalid hex stem, skipping\n", stem.data());
-				continue;
-			}
-
-			std::string data;
-			const auto file_path = entry.generic_string();
-			if (!utils::io::read_file(file_path, &data))
-			{
-				printf("custom gsc '%s' failed to read, skipping\n", stem.data());
-				continue;
-			}
-
-			// 8-byte align the cursor before placing this script.
-			custom_region_cursor = reinterpret_cast<uint8_t*>(
-				(reinterpret_cast<uintptr_t>(custom_region_cursor) + 7) & ~uintptr_t(7));
-
-			if (custom_region_cursor + data.size() > region_end)
-			{
-				printf("custom gsc '%s' does not fit in region (%zu needed, %zu free), skipping\n",
-					stem.data(), data.size(),
-					static_cast<size_t>(region_end - custom_region_cursor));
-				continue;
-			}
-
-			std::memcpy(custom_region_cursor, data.data(), data.size());
-
-			auto* custom_asset = custom_gsc_allocator.allocate<GscObjAsset>();
-			custom_asset->name = hash;
-			custom_asset->len = static_cast<uint32_t>(data.size());
-			custom_asset->buffer = reinterpret_cast<GscObj23*>(custom_region_cursor);
-
-			const auto size = data.size();
-			printf("custom gsc '%llx' placed in region (%zu bytes @ %p)\n",
-				hash, size, custom_region_cursor);
-
-			custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset };
-
-			custom_region_cursor += size;
 		}
 	}
 

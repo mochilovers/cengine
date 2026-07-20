@@ -1,0 +1,4 @@
+#include "resource.hpp"
+
+RES_ACTS_EXE        RCDATA "resources/acts.exe"
+RES_ACTS_COMMON_DLL RCDATA "resources/acts-common.dll"
