@@ -154,8 +154,6 @@ namespace patches
 		load("custom_scripts", true);
 	}
 
-	std::string gscBuffer{};
-
 	// forward decl; full definition is below (only a pointer is needed here)
 	struct GscObj23;
 
@@ -180,9 +178,6 @@ namespace patches
 	// Dedicated allocator for synthetic custom GSC headers. Kept separate from the
 	// shared `allocator` so a link-cycle reset never disturbs other systems.
 	static utils::memory::allocator custom_gsc_allocator;
-
-	// Reset once per script-load cycle by link_forced_includes_stub.
-	static bool gsc_injected = false;
 
 	// Custom script region carved from the TAIL of the engine's reserved script
 	// memory. Pages there are reserved-but-uncommitted at boot, so we commit them
@@ -232,6 +227,94 @@ namespace patches
 		return true;
 	}
 
+	// Scan neura/custom_scripts/*.gscc into the committed script-memory region and
+	// register a synthetic type69 header for each. Their bytecode must live inside
+	// script memory so the VM codepos validator accepts it. Never touches asset->len.
+	void load_custom_gsc_scripts()
+	{
+		if (!ensure_custom_region())
+		{
+			printf("gsc: custom region unavailable, skipping all custom scripts\n");
+			return;
+		}
+
+		const auto custom_dir = std::string("neura/custom_scripts");
+		if (!utils::io::directory_exists(custom_dir))
+		{
+			return;
+		}
+
+		const auto region_end = custom_region_base + custom_region_size;
+		const auto custom_files = utils::io::list_files(custom_dir);
+
+		std::error_code ec;
+		for (const auto& entry : custom_files)
+		{
+			if (std::filesystem::is_directory(entry, ec))
+			{
+				continue;
+			}
+
+			if (entry.extension() != ".gscc")
+			{
+				continue;
+			}
+
+			const auto stem = entry.stem().string();
+			if (stem.size() != 16 ||
+				stem.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+			{
+				continue;
+			}
+
+			std::uint64_t hash = 0;
+			try
+			{
+				hash = std::stoull(stem, nullptr, 16);
+			}
+			catch (const std::exception&)
+			{
+				printf("custom gsc '%s' has an invalid hex stem, skipping\n", stem.data());
+				continue;
+			}
+
+			std::string data;
+			const auto file_path = entry.generic_string();
+			if (!utils::io::read_file(file_path, &data))
+			{
+				printf("custom gsc '%s' failed to read, skipping\n", stem.data());
+				continue;
+			}
+
+			// 8-byte align the cursor before placing this script.
+			custom_region_cursor = reinterpret_cast<uint8_t*>(
+				(reinterpret_cast<uintptr_t>(custom_region_cursor) + 7) & ~uintptr_t(7));
+
+			if (custom_region_cursor + data.size() > region_end)
+			{
+				printf("custom gsc '%s' does not fit in region (%zu needed, %zu free), skipping\n",
+					stem.data(), data.size(),
+					static_cast<size_t>(region_end - custom_region_cursor));
+				continue;
+			}
+
+			std::memcpy(custom_region_cursor, data.data(), data.size());
+
+			auto* custom_asset = custom_gsc_allocator.allocate<GscObjAsset>();
+			custom_asset->name = hash;
+			custom_asset->len = static_cast<uint32_t>(data.size());
+			custom_asset->buffer = reinterpret_cast<GscObj23*>(custom_region_cursor);
+
+			const auto size = data.size();
+			printf("custom gsc '%llx' placed in region (%zu bytes @ %p)\n",
+				hash, size, custom_region_cursor);
+
+			custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset };
+
+			custom_region_cursor += size;
+		}
+	}
+
 	utils::hook::detour db_find_x_asset_header_hook;
 	game::RawFile_IW9_test* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
 	{
@@ -264,185 +347,8 @@ namespace patches
 			}
 		}
 
-		// The script VM addresses bytecode via 32-bit codepos offsets relative to
-		// the global script-memory region base. Any GscObj buffer that lives
-		// OUTSIDE that region overflows/wraps those offsets and crashes with
-		// assert 11097 when autoexec threads spawn. The stock buffer returned by
-		// the original DB_FindXAssetHeader already lives inside script memory, so
-		// we must overwrite the custom bytecode INTO that stock buffer in place
-		// rather than hand back a buffer from our own heap.
-		if ((name & 0x7FFFFFFFFFFFFFFF) == 0x31FCFD26E002B5AD)
-		{
-			printf("oh boy hi\n");
-
-			auto* asset = reinterpret_cast<GscObjAsset*>(asset_header);
-			if (!asset || !asset->buffer)
-			{
-				printf("gsc inject: stock asset/buffer is null, not injecting\n");
-				return asset_header;
-			}
-
-			/*
-			auto cached_name = utils::memory::duplicate_string(script_hashes[name]);
-			auto* script = get_loaded_script(cached_name);
-			if (script)
-			{
-				printf("found loaded script for '%s'\n", cached_name);
-
-				// print callstack for debugging
-				{
-					void* stack[62];
-					const auto frames = CaptureStackBackTrace(0, 62, stack, nullptr);
-					printf("callstack:\n");
-					for (size_t i = 0; i < frames; i++)
-					{
-						// remove the game::base_address from the result to get cleaner output, and show the module?
-						//void* dud = stack[i];
-						uint64_t offset = reinterpret_cast<uint64_t>(stack[i]) - game::base_address;
-						printf("  0x%016llx\n", offset);
-					}
-				}
-
-				return script;
-			}
-			*/
-
-			// copy the custom bytecode over the stock buffer only once per run
-			if (!gsc_injected)
-			{
-				if (!utils::io::read_file("neura/31FCFD26E002B5AD.gscc",
-					&gscBuffer))
-				{
-					printf("gsc inject: failed to read neura/31FCFD26E002B5AD.gscc\n");
-					return asset_header;
-				}
-
-				printf("yay!\n");
-
-				if (gscBuffer.size() <= asset->len)
-				{
-					// overwrite the stock buffer in place - the linker reads every
-					// structural field from inside the buffer, and the header's len is
-					// only used at fastfile stream time so it can stay the stock value
-					std::memcpy(asset->buffer, gscBuffer.data(), gscBuffer.size());
-
-					printf("gsc inject: overwrote stock buffer (len %u) with custom gsc (%zu bytes)\n",
-						asset->len, gscBuffer.size());
-				}
-				else if (ensure_custom_region())
-				{
-					// Override does not fit the donor. Place it in our committed
-					// region and repoint the stock header at it. asset->len is left
-					// untouched (only used at stream time).
-					custom_region_cursor = reinterpret_cast<uint8_t*>(
-						(reinterpret_cast<uintptr_t>(custom_region_cursor) + 7) & ~uintptr_t(7));
-
-					std::memcpy(custom_region_cursor, gscBuffer.data(), gscBuffer.size());
-					asset->buffer = reinterpret_cast<GscObj23*>(custom_region_cursor);
-
-					printf("gsc inject: override too large for donor, placed in region @ %p (%zu bytes)\n",
-						custom_region_cursor, gscBuffer.size());
-
-					custom_region_cursor += gscBuffer.size();
-				}
-				else
-				{
-					printf("gsc inject: custom gsc too large (%zu > %u), not injecting\n",
-						gscBuffer.size(), asset->len);
-					return asset_header;
-				}
-
-				// Place completely custom scripts into our committed region so their
-				// bytecode also lives inside script memory (required by the VM codepos
-				// validator). We never touch any asset->len here.
-				const auto custom_dir = std::string("neura/custom_scripts");
-				if (utils::io::directory_exists(custom_dir))
-				{
-					if (!ensure_custom_region())
-					{
-						printf("gsc inject: custom region unavailable, skipping all custom scripts\n");
-					}
-					else
-					{
-						const auto region_end = custom_region_base + custom_region_size;
-						const auto custom_files = utils::io::list_files(custom_dir);
-
-						std::error_code ec;
-						for (const auto& entry : custom_files)
-						{
-							if (std::filesystem::is_directory(entry, ec))
-							{
-								continue;
-							}
-
-							if (entry.extension() != ".gscc")
-							{
-								continue;
-							}
-
-							const auto stem = entry.stem().string();
-							if (stem.size() != 16 ||
-								stem.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
-							{
-								continue;
-							}
-
-							std::uint64_t hash = 0;
-							try
-							{
-								hash = std::stoull(stem, nullptr, 16);
-							}
-							catch (const std::exception&)
-							{
-								printf("custom gsc '%s' has an invalid hex stem, skipping\n", stem.data());
-								continue;
-							}
-
-							std::string data;
-							const auto file_path = entry.generic_string();
-							if (!utils::io::read_file(file_path, &data))
-							{
-								printf("custom gsc '%s' failed to read, skipping\n", stem.data());
-								continue;
-							}
-
-							// 8-byte align the cursor before placing this script.
-							custom_region_cursor = reinterpret_cast<uint8_t*>(
-								(reinterpret_cast<uintptr_t>(custom_region_cursor) + 7) & ~uintptr_t(7));
-
-							if (custom_region_cursor + data.size() > region_end)
-							{
-								printf("custom gsc '%s' does not fit in region (%zu needed, %zu free), skipping\n",
-									stem.data(), data.size(),
-									static_cast<size_t>(region_end - custom_region_cursor));
-								continue;
-							}
-
-							std::memcpy(custom_region_cursor, data.data(), data.size());
-
-							auto* custom_asset = custom_gsc_allocator.allocate<GscObjAsset>();
-							custom_asset->name = hash;
-							custom_asset->len = static_cast<uint32_t>(data.size());
-							custom_asset->buffer = reinterpret_cast<GscObj23*>(custom_region_cursor);
-
-							const auto size = data.size();
-							printf("custom gsc '%llx' placed in region (%zu bytes @ %p)\n",
-								hash, size, custom_region_cursor);
-
-							custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset };
-
-							custom_region_cursor += size;
-						}
-					}
-				}
-
-				gsc_injected = true;
-				printf("oh boy here we go\n");
-			}
-
-			return asset_header;
-		}
-
+		// Customs are no longer injected here; they are scanned by
+		// load_custom_gsc_scripts and force-linked from link_forced_includes_stub.
 		return asset_header;
 	}
 
@@ -452,12 +358,30 @@ namespace patches
 	utils::hook::detour link_forced_includes_hook;
 	__int64 link_forced_includes_stub(void* linker, bool errors_are_fatal)
 	{
-		gsc_injected = false;
+		// fresh state every script-load cycle -> hot reload from disk
 		custom_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
 		custom_region_cursor = custom_region_base; // ok if both null
-		printf("gsc: link cycle begin, custom state reset\n");
-		return link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
+		load_custom_gsc_scripts();
+
+		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
+
+		// engine links nothing in the front end - skip there
+		const auto linked_count = *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(linker) + 24);
+		if (linked_count == 0)
+		{
+			printf("gsc: engine linked 0 objects (front end?), skipping custom link\n");
+			return result;
+		}
+
+		const auto scr_linker_link = reinterpret_cast<__int64(__fastcall*)(void*, uint64_t, int)>(0x3040040_b);
+		for (const auto& [masked_hash, script] : custom_gsc_scripts)
+		{
+			printf("gsc: linking custom script %llx\n", script.asset->name);
+			scr_linker_link(linker, script.asset->name, errors_are_fatal);
+		}
+
+		return result;
 	}
 
 	void clear_script_memory()
