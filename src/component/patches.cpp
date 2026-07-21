@@ -681,6 +681,26 @@ namespace patches
 		return Scr_PeekXHashDvar_hook.invoke<uint64_t*>(a1, scr_context, index);
 	}
 
+	constexpr uint16_t min_agent_slots = 48;
+
+	utils::hook::detour sv_agent_setup_agent_count_hook;
+	__int64 sv_agent_setup_agent_count_stub(char* gametype)
+	{
+		auto count = static_cast<uint16_t>(sv_agent_setup_agent_count_hook.invoke<__int64>(gametype));
+		if (count < min_agent_slots)
+		{
+			count = min_agent_slots;
+
+			const auto game_state_info_get = reinterpret_cast<void* (__fastcall*)()>(0x66FA5E0_b);
+			*reinterpret_cast<uint16_t*>(
+				reinterpret_cast<uint8_t*>(game_state_info_get()) + 0x4B32) = count;
+
+			printf("[agents] maxagents floored to %u\n", count);
+		}
+
+		return count;
+	}
+
 	class component final : public component_interface
 	{
 	public:
@@ -796,6 +816,9 @@ namespace patches
 
 			// reset custom GSC state at the start of every script load cycle
 			link_forced_includes_hook.create(0x3040110_b, link_forced_includes_stub);
+
+			// always allocate >=48 agent slots so AI can spawn on any map/gametype
+			sv_agent_setup_agent_count_hook.create(0x3FBDBD0_b, sv_agent_setup_agent_count_stub);
 		}
 	};
 }
