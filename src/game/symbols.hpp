@@ -47,6 +47,7 @@ namespace game
 	
 	WEAK XAssetHeader(*DB_FindXAssetHeader)(XAssetType type, const char* name, int createDefault) = nullptr;
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_IW9)(XAssetType type, std::uint64_t name, int createDefault) = nullptr;
+	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_impl)(XAssetType type, std::uint64_t name, int a3, int createDefault) = nullptr;
 
 	WEAK int(*DB_IsXAssetDefault)(XAssetType type, const char* name) = nullptr;
 	WEAK int(*DB_XAssetExists)(XAssetType type, const char* name) = nullptr;
@@ -55,6 +56,8 @@ namespace game
 	// G
 	WEAK void(*G_MainMP_ShutdownGame)(bool fullclear) = nullptr;
 	WEAK void(*GScr_LoadLevel)() = nullptr;
+
+	WEAK void* (*GameStateInfo_Get)() = nullptr;
 
 	// Fence idk
 	WEAK void(*FenceManager_Frame)() = nullptr;
@@ -78,6 +81,9 @@ namespace game
 		std::uint32_t offset) = nullptr;
 	WEAK void(*Scr_SetThreadPosition)(game::scrContext_t* scr_context, int val) = nullptr;
 	WEAK void(*Scr_EmitFunction)()  = nullptr;
+	WEAK __int64(*ScrLinker_Link)(void*, uint64_t, int) = nullptr;
+	WEAK __int64(*Scr_LinkedForcedIncludes)(game::scrContext_t* scr_context, bool errors_are_fatal) = nullptr;
+	WEAK __int64(*SV_AgentSetupAgentCount)(char*) = nullptr;
 
 	WEAK bool (*Scr_CastString)(game::scrContext_t* scr_context, __int64* out) = nullptr;
 	WEAK __int64* (*Scr_PeekXHashDvar)(__int64* a1, game::scrContext_t* scr_context, int index) = nullptr;

@@ -106,6 +106,9 @@ namespace patches
 	static uint8_t* custom_region_cursor = nullptr;
 	constexpr size_t custom_region_size = 0x400000; // 4MB
 
+	static std::uint32_t* gsc_script_memory_pages = nullptr; // dword_F574FE0
+	static std::uint64_t* gsc_script_memory_base = nullptr;  // qword_F574FE8
+
 	bool ensure_custom_region()
 	{
 		if (custom_region_base)
@@ -113,8 +116,14 @@ namespace patches
 			return true;
 		}
 
-		const auto base = *reinterpret_cast<uint64_t*>(0xF574FE8_b);
-		const auto pages = *reinterpret_cast<uint32_t*>(0xF574FE0_b);
+		if (!gsc_script_memory_base || !gsc_script_memory_pages)
+		{
+			printf("gsc region: script memory globals not resolved (sig scan failed)\n");
+			return false;
+		}
+
+		const auto base = *gsc_script_memory_base;   // qword_F574FE8
+		const auto pages = *gsc_script_memory_pages; // dword_F574FE0
 		if (base == 0 || pages == 0)
 		{
 			printf("gsc region: script memory not initialized (base=%p pages=%u)\n",
@@ -451,13 +460,21 @@ namespace patches
 
 	bool probing_gsc_includes = false;
 
+	constexpr auto ASSET_TYPE_GSCOBJ = static_cast<game::XAssetType>(69);
+
+	GscObjAsset* find_gsc_obj(const std::uint64_t name)
+	{
+		const auto header = game::DB_FindXAssetHeader_IW9(ASSET_TYPE_GSCOBJ, name, 0);
+		return reinterpret_cast<GscObjAsset*>(header.scriptfile);
+	}
+
 	utils::hook::detour db_find_x_asset_header_hook;
 	game::RawFile_IW9_test* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
 	{
 		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9_test*>(
 			type, name, a3, createDefault);
 
-		if (type != 69)
+		if (type != ASSET_TYPE_GSCOBJ)
 		{
 			return asset_header;
 		}
@@ -506,7 +523,6 @@ namespace patches
 		// the load cycle forever. Compiled gscc header: include count is a
 		// uint16 at +0x20, include table offset a uint32 at +0x50, table
 		// entries are uint64 name hashes.
-		const auto db_find_x_asset_header = reinterpret_cast<GscObjAsset * (__fastcall*)(int, uint64_t, int)>(0x3BB5210_b);
 		auto deps_ok = true;
 		probing_gsc_includes = true;
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
@@ -525,8 +541,7 @@ namespace patches
 			const auto* includes = reinterpret_cast<const uint64_t*>(buffer + include_offset);
 			for (uint16_t i = 0; i < include_count; ++i)
 			{
-				// our own detour serves custom-to-custom includes here
-				const auto* dep = db_find_x_asset_header(69, includes[i], 0);
+				const auto* dep = find_gsc_obj(includes[i]);
 				if (!dep || !dep->buffer)
 				{
 					printf("gsc: include %llx not loaded yet (lobby?), skipping custom link this cycle\n",
@@ -542,11 +557,10 @@ namespace patches
 			return result;
 		}
 
-		const auto scr_linker_link = reinterpret_cast<__int64(__fastcall*)(void*, uint64_t, int)>(0x3040040_b);
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
 			printf("gsc: linking custom script %llx\n", script.asset->name);
-			scr_linker_link(linker, script.asset->name, errors_are_fatal);
+			game::ScrLinker_Link(linker, script.asset->name, errors_are_fatal);
 		}
 
 		return result;
@@ -690,11 +704,8 @@ namespace patches
 		if (count < min_agent_slots)
 		{
 			count = min_agent_slots;
-
-			const auto game_state_info_get = reinterpret_cast<void* (__fastcall*)()>(0x66FA5E0_b);
 			*reinterpret_cast<uint16_t*>(
-				reinterpret_cast<uint8_t*>(game_state_info_get()) + 0x4B32) = count;
-
+				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + 0x4B32) = count; // i think this is r ight hopefully for all JUP
 			printf("[agents] maxagents floored to %u\n", count);
 		}
 
@@ -781,6 +792,14 @@ namespace patches
 				SETUP_MOD(add(9).rip()));
 
 			batch.add(SETUP_POINTER(game::Scr_GetString), "48 83 EC ? 44 8B C2 48 8B D1 48 ? ? ? ? E8 ? ? ? ? 8B 08 E8");
+
+			batch.add(SETUP_POINTER(gsc_script_memory_pages),
+				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
+				SETUP_MOD(add(7).rip()));
+
+			batch.add(SETUP_POINTER(gsc_script_memory_base),
+				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
+				SETUP_MOD(add(19).rip()));
 		}
 
 		void post_unpack() override
@@ -812,13 +831,13 @@ namespace patches
 			db_get_raw_buffer_hook.create(game::DB_GetRawBuffer, db_get_raw_buffer_stub_iw9);
 
 			// return custom or overrided scripts if found
-			db_find_x_asset_header_hook.create(0x3BB5220_b, db_find_x_asset_header_stub);
+			db_find_x_asset_header_hook.create(game::DB_FindXAssetHeader_impl, db_find_x_asset_header_stub);
 
 			// reset custom GSC state at the start of every script load cycle
-			link_forced_includes_hook.create(0x3040110_b, link_forced_includes_stub);
+			link_forced_includes_hook.create(game::Scr_LinkedForcedIncludes, link_forced_includes_stub);
 
 			// always allocate >=48 agent slots so AI can spawn on any map/gametype
-			sv_agent_setup_agent_count_hook.create(0x3FBDBD0_b, sv_agent_setup_agent_count_stub);
+			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
 		}
 	};
 }

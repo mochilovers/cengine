@@ -26,6 +26,8 @@ public:
 			"48 89 54 24 10 4C 89 44 24 18 4C 89 4C 24 20 53 48 83 EC 30 4C 8B CA 48 8D 44 24 50 BA");
 
 		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader_IW9), "45 8B C8 45 33 C0 E9 ? 00 00 00"); // uses std::uint64_t duplicate for a2 name
+		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader_impl), "45 8B C8 45 33 C0 E9 ? 00 00 00", SETUP_MOD(add(7).rip()));
+		
 		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader), "E8 ? ? ? ? 45 33 ? 48 8B ? 41 8D 48 ? E8 ? ? ? ? 48 85 C0 74 1A 48 8D 54 24 20 48",
 			SETUP_MOD(add(16).rip())); // this resolves for IW9 for the real one
 
@@ -63,6 +65,18 @@ public:
 
 		batch.add(SETUP_POINTER(game::Sys_Milliseconds), "E8 ? ? ? 00 89 87 ? ? 00 00 FF 87", GRAB_CALL);
 
+		// ScrLinker_Link
+		batch.add(SETUP_POINTER(game::ScrLinker_Link), "48 83 EC 28 E8 ? ? ? ? 33 C9 85 C0 0F 99 C1 8B C1 48 83 C4 28 C3",
+			SETUP_MOD(add(5).rip()));
+
+		batch.add(SETUP_POINTER(game::GameStateInfo_Get), "48 83 EC 28 E8 ? ? ? ? 33 D2 41 B8 ? ? 00 00 48 ? ? ? E8",
+			SETUP_MOD(add(5).rip()));
+
+		batch.add(SETUP_POINTER(game::Scr_LinkedForcedIncludes), "74 ? B2 01 48 8B CB E8 ? ? ? ? C6",
+			SETUP_MOD(add(8).rip()));
+
+		batch.add(SETUP_POINTER(game::SV_AgentSetupAgentCount), "48 8B 0D ? ? ? ? 48 89 ? ? ? 8B ? ? 48 8B C8 E8 ? ? ? ? 49",
+			SETUP_MOD(add(19).rip()));
 	}
 };
 
