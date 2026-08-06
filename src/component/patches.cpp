@@ -135,28 +135,6 @@ namespace patches
 	static std::uint32_t* gsc_script_memory_pages = nullptr; // dword_F574FE0
 	static std::uint64_t* gsc_script_memory_base = nullptr;  // qword_F574FE8
 
-	static void* ping_nop_site = nullptr;        // 0x5124AD4
-	static void* danger_ping_nop_site = nullptr; // 0x5124B60
-
-	void dump_ping_sites(const char* when)
-	{
-		const auto dump = [when](const char* name, void* site)
-		{
-			if (!site)
-			{
-				printf("[ping] %s: %s unresolved\n", when, name);
-				return;
-			}
-
-			const auto* b = static_cast<const std::uint8_t*>(site);
-			printf("[ping] %s: %s @ %p = %02X %02X %02X %02X %02X\n",
-				when, name, site, b[0], b[1], b[2], b[3], b[4]);
-		};
-
-		dump("ping_nop_site", ping_nop_site);
-		dump("danger_ping_nop_site", danger_ping_nop_site);
-	}
-
 	bool ensure_custom_region()
 	{
 		if (custom_region_base)
@@ -1076,18 +1054,6 @@ namespace patches
 			batch.add(SETUP_POINTER(gsc_script_memory_base),
 				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
 				SETUP_MOD(add(19).rip()));
-
-			// the only call site that passes triggerPing=1 to LUI_CoD_RadialMenuEvent.
-			// both the key down and the key up case reach this same call
-			batch.add(SETUP_POINTER(ping_nop_site),
-				"8B CB E8 ? ? ? ? 44 8B 7D 67 44 0F",
-				SETUP_MOD(add(2)));
-
-			// double tap danger ping, a separate case in the same input jump table.
-			// the match lands on "shl eax, 0Ah", eleven bytes ahead of the call.
-			batch.add(SETUP_POINTER(danger_ping_nop_site),
-				"C1 E0 0A 41 85 45 28 75 ? 8B CB E8",
-				SETUP_MOD(add(11)));
 		}
 
 		void post_unpack() override
@@ -1126,19 +1092,6 @@ namespace patches
 
 			// always allocate >=48 agent slots so AI can spawn on any map/gametype
 			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
-		
-			// get rid of warzone ping
-			if (ping_nop_site)
-				utils::hook::nop(ping_nop_site, 5); // a call to LUI_CoD_RadialMenuEvent
-
-			if (danger_ping_nop_site)
-				utils::hook::nop(danger_ping_nop_site, 5); // a call to CG_CalloutMarkerPing_Predicted_HandleDangerPing
-
-			dump_ping_sites("after nop");
-
-			// the game decrypts and remaps code lazily, so a write that lands here can be
-			// gone by the time the site actually executes. read it back from in game.
-			scheduler::once([] { dump_ping_sites("in game"); }, scheduler::main, 30s);
 		}
 	};
 }
