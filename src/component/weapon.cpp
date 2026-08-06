@@ -254,6 +254,7 @@ namespace weapon
 			if (game::PM_BeginWeaponChange_sig)
 				PM_BeginWeaponChange_hook.create(game::PM_BeginWeaponChange_sig, PM_BeginWeaponChange_stub);
 
+			//
 			if (game::CG_UpdateViewWeaponAnim)
 				CG_UpdateViewWeaponAnim_hook.create(game::CG_UpdateViewWeaponAnim, CG_UpdateViewWeaponAnim_stub);
 		}

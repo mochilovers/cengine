@@ -80,7 +80,7 @@ workspace "jup-mod"
         kind "SharedLib"
         language "C++"
 
-        files {"./src/**.h", "./src/**.hpp", "./src/**.cpp"}
+        files {"./src/**.h", "./src/**.hpp", "./src/**.cpp", "./src/**.rc"}
 
         includedirs 
 		{

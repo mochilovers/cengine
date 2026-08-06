@@ -44,6 +44,8 @@ namespace game
 	WEAK void(*DB_AllocXZoneMemory)(std::uint64_t* block_size, const char* file_name, game::XZoneMemory* zone_mem, game::XBlock* archive_blocks) = nullptr;
 	WEAK void(*DB_AllocXZoneMemoryInternal)(std::uint64_t* block_size, const char* file_name, game::XZoneMemory* zone_mem, game::XBlock* archive_blocks,
 		int type) = nullptr;
+
+	WEAK void(*DB_DecideLevelLoad)() = nullptr;
 	
 	WEAK XAssetHeader(*DB_FindXAssetHeader)(XAssetType type, const char* name, int createDefault) = nullptr;
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_IW9)(XAssetType type, std::uint64_t name, int createDefault) = nullptr;
@@ -161,7 +163,7 @@ namespace game
 	WEAK symbol<void(int localClientNum)> DevGui_Draw{0x17E5CD0};
 	WEAK symbol<void()> DevGui_Toggle{0x17E9DA0};
 
-	WEAK symbol<int(const RawFile* rawfile)> DB_GetRawFileLen{0x12C2AD0};
+	WEAK symbol<int(const RawFile_IW9* rawfile)> DB_GetRawFileLen{0x12C2AD0};
 
 	//WEAK symbol<dvar_t*(const char* dvarName)> Dvar_FindVarByName{0x13E63A0};
 	WEAK symbol<const char*(const char* dvar)> Dvar_GetStringSafe{0x13E69B0};

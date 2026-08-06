@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 
 #include "scheduler.hpp"
+#include "asset_port.hpp"
 
 #include "game/game.hpp"
 #include <identification/game.hpp>
@@ -51,7 +52,7 @@ namespace patches
 	{
 		uint8_t magic[8];
 		uint64_t name;
-		uint16_t unk10;
+		uint16_t flags;
 		uint16_t animtree_use_count;
 		uint16_t animtree_count;
 		uint16_t unk16;
@@ -84,6 +85,31 @@ namespace patches
 		}
 	};
 
+	struct GscImport
+	{
+		uint64_t name;
+		uint64_t name_space;
+		uint16_t num_address;
+		uint8_t param_count;
+		uint8_t flags;
+		// uint32_t addresses[num_address] follows, so the table stride is per entry
+	};
+	static_assert(sizeof(GscImport) == 24);
+
+	struct GscExport
+	{
+		uint64_t name;
+		uint64_t name_space;
+		uint64_t full_name_space;
+		uint64_t unk18;
+		uint32_t cseg_offset;
+		uint8_t param_count;
+		uint8_t flags;
+		uint16_t pad;
+	};
+	static_assert(sizeof(GscExport) == 40);
+	static_assert(offsetof(GscExport, cseg_offset) == 32);
+
 	struct GscObjAsset
 	{
 		uint64_t name;      // script name hash
@@ -108,6 +134,28 @@ namespace patches
 
 	static std::uint32_t* gsc_script_memory_pages = nullptr; // dword_F574FE0
 	static std::uint64_t* gsc_script_memory_base = nullptr;  // qword_F574FE8
+
+	static void* ping_nop_site = nullptr;        // 0x5124AD4
+	static void* danger_ping_nop_site = nullptr; // 0x5124B60
+
+	void dump_ping_sites(const char* when)
+	{
+		const auto dump = [when](const char* name, void* site)
+		{
+			if (!site)
+			{
+				printf("[ping] %s: %s unresolved\n", when, name);
+				return;
+			}
+
+			const auto* b = static_cast<const std::uint8_t*>(site);
+			printf("[ping] %s: %s @ %p = %02X %02X %02X %02X %02X\n",
+				when, name, site, b[0], b[1], b[2], b[3], b[4]);
+		};
+
+		dump("ping_nop_site", ping_nop_site);
+		dump("danger_ping_nop_site", danger_ping_nop_site);
+	}
 
 	bool ensure_custom_region()
 	{
@@ -468,10 +516,203 @@ namespace patches
 		return reinterpret_cast<GscObjAsset*>(header.scriptfile);
 	}
 
-	utils::hook::detour db_find_x_asset_header_hook;
-	game::RawFile_IW9_test* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
+	constexpr uint8_t gsc_import_resolved = 0x10;
+	constexpr uint8_t gsc_import_full_namespace = 0x20;
+	constexpr uint8_t gsc_import_kind_method = 5;
+	constexpr uint8_t gsc_export_any_param_count = 0x40;
+	constexpr uint16_t gsc_obj_force_link = 0x2;
+
+	bool is_script_import(const uint8_t kind)
 	{
-		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9_test*>(
+		return kind >= 1 && kind <= 7;
+	}
+
+	bool is_builtin_import(const uint8_t kind)
+	{
+		return kind >= 8 && kind <= 0xB;
+	}
+
+	std::unordered_set<uint64_t> custom_gsc_export_names;
+
+	void rebuild_custom_gsc_export_names()
+	{
+		custom_gsc_export_names.clear();
+
+		for (const auto& [masked_hash, script] : custom_gsc_scripts)
+		{
+			const auto* obj = script.asset->buffer;
+			if (obj->export_offset + obj->export_count * sizeof(GscExport) > script.asset->len)
+			{
+				printf("gsc: custom script %llx has bogus export table, its exports are unchecked\n",
+					script.asset->name);
+				continue;
+			}
+
+			const auto* exports = reinterpret_cast<const GscExport*>(
+				reinterpret_cast<const uint8_t*>(obj) + obj->export_offset);
+
+			for (uint16_t i = 0; i < obj->export_count; ++i)
+			{
+				custom_gsc_export_names.insert(exports[i].name);
+			}
+		}
+	}
+
+	std::vector<const GscObj23*> gsc_include_objs(const GscObj23* obj)
+	{
+		const auto* names = reinterpret_cast<const uint64_t*>(
+			reinterpret_cast<const uint8_t*>(obj) + obj->include_table);
+
+		std::vector<const GscObj23*> objs;
+		objs.reserve(obj->includes_count);
+
+		for (uint16_t i = 0; i < obj->includes_count; ++i)
+		{
+			const auto* dep = find_gsc_obj(names[i] & 0x7FFFFFFFFFFFFFFF);
+			if (dep && dep->buffer)
+			{
+				objs.push_back(dep->buffer);
+			}
+		}
+
+		return objs;
+	}
+
+	bool gsc_obj_exports_import(const GscObj23* obj, const GscImport& import)
+	{
+		const auto* exports = reinterpret_cast<const GscExport*>(
+			reinterpret_cast<const uint8_t*>(obj) + obj->export_offset);
+
+		const auto full_namespace = (import.flags & gsc_import_full_namespace) != 0;
+		const auto is_method = (import.flags & 0xF) == gsc_import_kind_method;
+
+		for (uint16_t i = 0; i < obj->export_count; ++i)
+		{
+			const auto& entry = exports[i];
+			if (entry.name != import.name)
+			{
+				continue;
+			}
+
+			const auto name_space = full_namespace ? entry.full_name_space : entry.name_space;
+			if (name_space != import.name_space)
+			{
+				continue;
+			}
+
+			if (is_method || entry.param_count >= import.param_count ||
+				(entry.flags & gsc_export_any_param_count))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool resolve_script_import(const GscObj23* obj, const std::vector<const GscObj23*>& includes,
+		const GscImport& import)
+	{
+		if (gsc_obj_exports_import(obj, import))
+		{
+			return true;
+		}
+
+		for (const auto* include : includes)
+		{
+			if (gsc_obj_exports_import(include, import))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	struct gsc_import_report
+	{
+		uint32_t unresolved;
+		uint32_t builtins;
+	};
+
+	// mirrors ScrLinker::ObjResolveCalls - the engine throws its error text away and
+	// only reports DEV ERROR 12502, so we reproduce the resolve to name the culprit.
+	gsc_import_report verify_gsc_imports(const GscObjAsset& asset)
+	{
+		gsc_import_report report{};
+
+		const auto* obj = asset.buffer;
+		const auto* base = reinterpret_cast<const uint8_t*>(obj);
+		const auto* end = base + asset.len;
+		const auto* entry = base + obj->import_table;
+
+		const auto includes = gsc_include_objs(obj);
+
+		for (uint16_t i = 0; i < obj->imports_count; ++i)
+		{
+			if (entry < base || entry + sizeof(GscImport) > end)
+			{
+				printf("gsc: %llx import table overruns buffer at entry %u\n", asset.name, i);
+				++report.unresolved;
+				break;
+			}
+
+			const auto& import = *reinterpret_cast<const GscImport*>(entry);
+			entry += sizeof(GscImport) + import.num_address * sizeof(uint32_t);
+
+			if (import.flags & gsc_import_resolved)
+			{
+				continue;
+			}
+
+			const auto kind = static_cast<uint8_t>(import.flags & 0xF);
+			if (is_builtin_import(kind))
+			{
+				// acts.exe emits unqualified method calls as builtin imports; a builtin can
+				// never share a name with one of our own exports, so this is a miscompile.
+				if (custom_gsc_export_names.contains(import.name))
+				{
+					printf("gsc: %llx: %llx compiled as engine builtin (kind %u) but is our own "
+						"function - qualify the call with its namespace\n",
+						asset.name, import.name, kind);
+					++report.unresolved;
+					continue;
+				}
+
+				++report.builtins;
+				continue;
+			}
+
+			if (!is_script_import(kind) || resolve_script_import(obj, includes, import))
+			{
+				continue;
+			}
+
+			printf("gsc: unresolved %llx: %llx::%llx params=%u kind=%u flags=%02x\n",
+				asset.name, import.name, import.name_space, import.param_count, kind, import.flags);
+			++report.unresolved;
+		}
+
+		return report;
+	}
+
+	void print_gsc_import_report(const GscObjAsset& asset, const gsc_import_report& report)
+	{
+		const auto flags = asset.buffer->flags;
+		printf("gsc: %llx imports=%u unresolved=%u builtins=%u flags=%04x forcelink=%s\n",
+			asset.name, asset.buffer->imports_count, report.unresolved, report.builtins,
+			flags, (flags & gsc_obj_force_link) ? "yes" : "no");
+	}
+
+	utils::hook::detour db_find_x_asset_header_hook;
+	game::RawFile_IW9* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
+	{
+		if (auto* ported = asset_port::find_asset(type, name))
+		{
+			return static_cast<game::RawFile_IW9*>(ported);
+		}
+
+		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(
 			type, name, a3, createDefault);
 
 		if (type != ASSET_TYPE_GSCOBJ)
@@ -484,7 +725,7 @@ namespace patches
 		const auto custom_itr = custom_gsc_scripts.find(masked);
 		if (custom_itr != custom_gsc_scripts.end())
 		{
-			return reinterpret_cast<game::RawFile_IW9_test*>(custom_itr->second.asset);
+			return reinterpret_cast<game::RawFile_IW9*>(custom_itr->second.asset);
 		}
 
 		auto* miss_asset = reinterpret_cast<GscObjAsset*>(asset_header);
@@ -502,6 +743,8 @@ namespace patches
 		custom_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
 		custom_region_cursor = custom_region_base; // ok if both null
+
+		asset_port::reload_assets();
 
 		// load the scripts
 		load_custom_gsc_scripts();
@@ -557,10 +800,23 @@ namespace patches
 			return result;
 		}
 
+		rebuild_custom_gsc_export_names();
+
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
+			const auto report = verify_gsc_imports(*script.asset);
+			print_gsc_import_report(*script.asset, report);
+
+			if (report.unresolved)
+			{
+				printf("gsc: NOT linking custom script %llx - %u unresolved import(s)\n",
+					script.asset->name, report.unresolved);
+				continue;
+			}
+
 			printf("gsc: linking custom script %llx\n", script.asset->name);
-			game::ScrLinker_Link(linker, script.asset->name, errors_are_fatal);
+			// never fatal for our own scripts: a link failure must not raise DEV ERROR 12502
+			game::ScrLinker_Link(linker, script.asset->name, false);
 		}
 
 		return result;
@@ -588,10 +844,11 @@ namespace patches
 		std::string value_copy;   // kept alive for c_str() in the output hook
 	};
 
-	static std::array<custom_text_slot, 17> custom_text_slots = { {
+	static std::array<custom_text_slot, 18> custom_text_slots = { {
 		{ "MP/NEURA_TITLE_",	790, "", ""},
 		{ "MP/NEURA_INFO_",		791, "", ""},
 		{ "MP/NEURA_ADDITIONAL_",	792, "", ""},
+		{ "MP/NEURA_INDEX_",	839, "", ""},
 		{ "MP/NEURA_STR1_",	787, "", ""},
 		{ "MP/NEURA_STR2_",	794, "", ""},
 		{ "MP/NEURA_STR3_",	795, "", ""},
@@ -614,6 +871,10 @@ namespace patches
 		bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
 		if (res)
 		{
+			if (strstr(string, "MP/NEURA_"))
+			{
+				printf("[neura-text] store-bypass: type=%d index=%u string='%s'\n", type, *outIndex, string);
+			}
 			return res;
 		}
 
@@ -622,12 +883,22 @@ namespace patches
 			if (strstr(string, slot.prefix))
 			{
 				size_t base_len = strlen(slot.prefix) + 1;
+				size_t str_len = strlen(string);
+				printf("[neura-text] write: prefix='%s' id=%u base_len=%zu str_len=%zu %s -> '%s'\n",
+					slot.prefix, slot.id, base_len, str_len,
+					(base_len > str_len) ? "UNDERFLOW" : "ok",
+					string);
 				slot.value = std::string(string + base_len, strlen(string) - base_len);
-
-				// set the out index to our overrided string, and then return true
 				*outIndex = slot.id;
 				return true;
 			}
+		}
+
+		// Nothing matched - if this was one of OUR strings, that IS the bug: it fell
+		// through to the real (failing) lookup instead of being caught by a slot.
+		if (strstr(string, "MP/NEURA_"))
+		{
+			printf("[neura-text] NO SLOT MATCHED for our own string: '%s'\n", string);
 		}
 
 		return res;
@@ -646,9 +917,14 @@ namespace patches
 				{
 					slot.value_copy = slot.value;
 					*outName = slot.value_copy.c_str();
+					printf("[neura-text] read: type=%d index=%u value='%s'\n", type, index, slot.value.c_str());
 					break;
 				}
 			}
+		}
+		else if (index >= 780 && index <= 845)
+		{
+			printf("[neura-text] read-bypass: type=%d index=%u res=%d\n", type, index, res);
 		}
 
 		return res;
@@ -800,6 +1076,18 @@ namespace patches
 			batch.add(SETUP_POINTER(gsc_script_memory_base),
 				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
 				SETUP_MOD(add(19).rip()));
+
+			// the only call site that passes triggerPing=1 to LUI_CoD_RadialMenuEvent.
+			// both the key down and the key up case reach this same call
+			batch.add(SETUP_POINTER(ping_nop_site),
+				"8B CB E8 ? ? ? ? 44 8B 7D 67 44 0F",
+				SETUP_MOD(add(2)));
+
+			// double tap danger ping, a separate case in the same input jump table.
+			// the match lands on "shl eax, 0Ah", eleven bytes ahead of the call.
+			batch.add(SETUP_POINTER(danger_ping_nop_site),
+				"C1 E0 0A 41 85 45 28 75 ? 8B CB E8",
+				SETUP_MOD(add(11)));
 		}
 
 		void post_unpack() override
@@ -838,6 +1126,19 @@ namespace patches
 
 			// always allocate >=48 agent slots so AI can spawn on any map/gametype
 			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
+		
+			// get rid of warzone ping
+			if (ping_nop_site)
+				utils::hook::nop(ping_nop_site, 5); // a call to LUI_CoD_RadialMenuEvent
+
+			if (danger_ping_nop_site)
+				utils::hook::nop(danger_ping_nop_site, 5); // a call to CG_CalloutMarkerPing_Predicted_HandleDangerPing
+
+			dump_ping_sites("after nop");
+
+			// the game decrypts and remaps code lazily, so a write that lands here can be
+			// gone by the time the site actually executes. read it back from in game.
+			scheduler::once([] { dump_ping_sites("in game"); }, scheduler::main, 30s);
 		}
 	};
 }

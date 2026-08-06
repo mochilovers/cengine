@@ -240,16 +240,16 @@ namespace memory
 			std::string data;
 			if (!utils::io::read_file(cache_path_, &data)) return;
 
-			std::istringstream ss(data);
+			std::istringstream iss(data);
 			std::string line;
-			if (!std::getline(ss, line)) return;
+			if (!std::getline(iss, line)) return;
 
 			std::uint32_t stored_hash = 0;
 			if (sscanf_s(line.c_str(), "v1 %x", &stored_hash) != 1) return;
 			// Binary changed — drop the old cache; scan_all will rebuild it. a
 			if (stored_hash != cache_game_hash_) return;
 
-			while (std::getline(ss, line))
+			while (std::getline(iss, line))
 			{
 				if (line.empty()) continue;
 				const auto last = line.rfind('|');
