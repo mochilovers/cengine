@@ -12,12 +12,12 @@
 
 namespace weapon
 {
-	game::dvar_t* sprint_swaps_dvar = nullptr;
-	game::dvar_t* instashoots_dvar = nullptr;
-	game::dvar_t* always_canswap_dvar = nullptr;
-	game::dvar_t* freeze_anim_dvar = nullptr;
-	game::dvar_t* canzooms_dvar = nullptr;
-	game::dvar_t* always_altswap_dvar = nullptr;
+	game::dvar_t_IW9* sprint_swaps_dvar = nullptr;
+	game::dvar_t_IW9* instashoots_dvar = nullptr;
+	game::dvar_t_IW9* always_canswap_dvar = nullptr;
+	game::dvar_t_IW9* freeze_anim_dvar = nullptr;
+	game::dvar_t_IW9* canzooms_dvar = nullptr;
+	game::dvar_t_IW9* always_altswap_dvar = nullptr;
 
 	std::uint32_t pmove_weaponMap_offset  = 0x380; // default: 1.20
 	std::uint32_t pmove_weapState_offset  = 0x50C; // default: 1.20

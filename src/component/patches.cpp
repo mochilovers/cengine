@@ -966,6 +966,20 @@ namespace patches
 		return count;
 	}
 
+	game::dvar_t_IW9* sv_pad_packets_dvar = nullptr;
+	game::dvar_t_IW9* sv_pad_packets_dvar_debug = nullptr;
+	game::dvar_t_IW9* sv_snapshot_delay_dvar = nullptr;
+
+	utils::hook::detour sv_snapshot_send_message_hook;
+	int sv_snapshot_send_message_stub(void* client, int serverTime, int packetTime, char a4, char a5, game::msg_t* msg)
+	{
+		const auto ret = sv_snapshot_send_message_hook.invoke<int>(client, serverTime, packetTime, a4, a5, msg);
+		const auto delay = sv_snapshot_delay_dvar ? sv_snapshot_delay_dvar->current.integer : 0;
+		if (delay > 0)
+			*reinterpret_cast<int*>(static_cast<char*>(client) + 0x64F0) += delay;
+		return ret;
+	}
+
 	class component final : public component_interface
 	{
 	public:
@@ -1054,6 +1068,12 @@ namespace patches
 			batch.add(SETUP_POINTER(gsc_script_memory_base),
 				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
 				SETUP_MOD(add(19).rip()));
+
+			batch.add(SETUP_POINTER(game::MSG_WriteBits),
+				"44 8B 49 28 45 8B D8 8B 41 18 45 03 C8 C1 E0 03 4C 8B D1 44 3B C8 7E 04 C6 01 01 C3");
+
+			batch.add(SETUP_POINTER(game::SV_SnapshotMP_SendMessageToClient),
+				"48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 B8 70 00 01 00");
 		}
 
 		void post_unpack() override
@@ -1092,6 +1112,17 @@ namespace patches
 
 			// always allocate >=48 agent slots so AI can spawn on any map/gametype
 			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
+
+			if (game::SV_SnapshotMP_SendMessageToClient)
+			{
+				sv_snapshot_send_message_hook.create(game::SV_SnapshotMP_SendMessageToClient, sv_snapshot_send_message_stub);
+			}
+
+			scheduler::once([]
+			{
+				sv_snapshot_delay_dvar = game::Dvar_RegisterInt("sv_snapshotDelay", 0, 0, 5000, game::DVAR_NOFLAG,
+					"Emulates remote-connection lag by delaying the client's render clock (ms)");
+			}, scheduler::main);
 		}
 	};
 }

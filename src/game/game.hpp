@@ -7,8 +7,8 @@ namespace game
 	extern uint64_t base_address;
 	void load_base_address();
 
-	DvarValue* get_current(dvar_t* dvar);
-	bool dvar_is_enabled_safe(dvar_t*);
+	DvarValue* get_current(dvar_t_IW9* dvar);
+	bool dvar_is_enabled_safe(dvar_t_IW9*);
 
 	void Dvar_SetBool_Internal(game::dvar_t* dvar, bool value);
 
@@ -140,8 +140,9 @@ namespace game
 		T* address_;
 	};
 
-	dvar_t* Dvar_RegisterString(const char* name, const char* str, DvarFlags flags, const char* desc);
-	dvar_t* Dvar_RegisterBool(const char* dvarName, bool value, DvarFlags flags, const char* desc);
+	dvar_t_IW9* Dvar_RegisterString(const char* name, const char* str, DvarFlags flags, const char* desc);
+	dvar_t_IW9* Dvar_RegisterBool(const char* dvarName, bool value, DvarFlags flags, const char* desc);
+	dvar_t_IW9* Dvar_RegisterInt(const char* dvarName, int value, int min, int max, DvarFlags flags, const char* desc);
 }
 
 size_t operator"" _b(const size_t ptr);

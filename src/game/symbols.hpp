@@ -33,9 +33,9 @@ namespace game
 
 	// Dvar
 	//WEAK int(*Dvar_GetIntSafe)(const char* dvar_name) = nullptr;
-	WEAK dvar_t* (*Dvar_RegisterVariant)(const char* dvar_name, std::uint32_t checksum, std::uint8_t type, game::DvarFlags flags, game::DvarValue* value,
+	WEAK dvar_t_IW9* (*Dvar_RegisterVariant)(const char* dvar_name, std::uint32_t checksum, std::uint8_t type, game::DvarFlags flags, game::DvarValue* value,
 		game::DvarLimits* domain, const char* description) = nullptr;
-	WEAK dvar_t* (*Dvar_RegisterVariant_IW9)(std::uint64_t checksum, std::uint8_t type, game::DvarFlags flags, game::DvarValue* value,
+	WEAK dvar_t_IW9* (*Dvar_RegisterVariant_IW9)(std::uint64_t checksum, std::uint8_t type, game::DvarFlags flags, game::DvarValue* value,
 		game::DvarLimits* domain, const char* description) = nullptr;
 	WEAK void (*Dvar_SetBool_Internal_IW8)(dvar_t* dvar, bool value) = nullptr;
 	WEAK void (*Dvar_SetBool_Internal_IW9)(dvar_t* dvar, bool value, int unk) = nullptr;
@@ -188,6 +188,10 @@ namespace game
 
 	WEAK symbol<unsigned __int64(const msg_t* msg)> MSG_ReadInt64{0x12B9720};
 	WEAK symbol<void(const msg_t* msg, const unsigned __int64 value)> MSG_WriteInt64{0x12BA7F0};
+
+	WEAK void(*MSG_WriteBits)(msg_t* msg, const unsigned __int64 value, unsigned int numBits) = nullptr;
+	WEAK void(*SV_SnapshotMP_EndClientSnapshot)(void* client_snap_info, msg_t* msg, unsigned __int8* snapshot_msg_buf) = nullptr;
+	WEAK int(*SV_SnapshotMP_SendMessageToClient)(void* client, int serverTime, int packetTime, char a4, char a5, msg_t* msg) = nullptr;
 
 	//WEAK symbol<void*(const char* name, int pixelHeight)> R_RegisterFont{0x1419329B0};
 
