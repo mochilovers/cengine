@@ -21,7 +21,7 @@ namespace memory
 {
 	// Signature store: collect (name, pattern, pointer, mod) entries, then
 	// scan_all() resolves each and writes the result into *pointer.
-	// Results are cached on disk at neura/sig_cache.txt keyed by the game
+	// Results are cached on disk at cicada/sig_cache.txt keyed by the game
 	// binary's xxh32 and the (name, pattern) pair, so re-launches skip scanning.
 	class signature_store
 	{
@@ -229,7 +229,7 @@ namespace memory
 			return k;
 		}
 
-		static constexpr const char* cache_path_ = "neura/sig_cache.txt";
+		static constexpr const char* cache_path_ = "cicada/sig_cache.txt";
 
 		void load_cache()
 		{

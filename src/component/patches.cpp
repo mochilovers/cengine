@@ -241,17 +241,17 @@ namespace patches
 			return true;
 		}
 
-		utils::io::create_directory("neura/tools");
+		utils::io::create_directory("cicada/tools");
 
-		if (extract_resource(RES_ACTS_EXE, "neura/tools/acts.exe") &&
-			extract_resource(RES_ACTS_COMMON_DLL, "neura/tools/acts-common.dll"))
+		if (extract_resource(RES_ACTS_EXE, "cicada/tools/acts.exe") &&
+			extract_resource(RES_ACTS_COMMON_DLL, "cicada/tools/acts-common.dll"))
 		{
 			ok_once = true;
 			return true;
 		}
 
-		printf("gsc: acts tools unavailable - place acts.exe + acts-common.dll in neura\\tools "
-			"(https://github.com/ate47/atian-cod-tools)\n");
+		//printf("gsc: acts tools unavailable - place acts.exe + acts-common.dll in cicada\\tools "
+		//	"(https://github.com/ate47/atian-cod-tools)\n");
 		return false;
 	}
 
@@ -260,8 +260,8 @@ namespace patches
 		const std::string& asset_name, std::string& output)
 	{
 		std::error_code ec;
-		const auto acts_abs = std::filesystem::absolute("neura/tools/acts.exe", ec).string();
-		const auto tools_dir = std::filesystem::absolute("neura/tools", ec).string();
+		const auto acts_abs = std::filesystem::absolute("cicada/tools/acts.exe", ec).string();
+		const auto tools_dir = std::filesystem::absolute("cicada/tools", ec).string();
 
 		std::string cmd = "\"" + acts_abs + "\" gscc \"" + source_abs + "\" -o \"" +
 			out_abs_no_ext + "\" -g mwiii --name \"" + asset_name + "\"";
@@ -383,13 +383,13 @@ namespace patches
 			return;
 		}
 
-		const auto custom_dir = std::string("neura/custom_scripts");
+		const auto custom_dir = std::string("cicada/custom_scripts");
 		if (!utils::io::directory_exists(custom_dir))
 		{
 			return;
 		}
 
-		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
+		const auto compiled_dir = std::string("cicada/custom_scripts/compiled");
 		utils::io::create_directory(compiled_dir);
 
 		const auto custom_files = utils::io::list_files(custom_dir);
@@ -793,6 +793,7 @@ namespace patches
 			}
 
 			printf("gsc: linking custom script %llx\n", script.asset->name);
+
 			// never fatal for our own scripts: a link failure must not raise DEV ERROR 12502
 			game::ScrLinker_Link(linker, script.asset->name, false);
 		}
@@ -849,11 +850,13 @@ namespace patches
 		bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
 		if (res)
 		{
+			/*
 			if (strstr(string, "MP/NEURA_"))
 			{
-				printf("[neura-text] store-bypass: type=%d index=%u string='%s'\n", type, *outIndex, string);
+				//printf("[neura-text] store-bypass: type=%d index=%u string='%s'\n", type, *outIndex, string);
 			}
 			return res;
+			*/
 		}
 
 		for (auto& slot : custom_text_slots)
@@ -862,21 +865,19 @@ namespace patches
 			{
 				size_t base_len = strlen(slot.prefix) + 1;
 				size_t str_len = strlen(string);
-				printf("[neura-text] write: prefix='%s' id=%u base_len=%zu str_len=%zu %s -> '%s'\n",
-					slot.prefix, slot.id, base_len, str_len,
-					(base_len > str_len) ? "UNDERFLOW" : "ok",
-					string);
+				//printf("[neura-text] write: prefix='%s' id=%u base_len=%zu str_len=%zu %s -> '%s'\n",
+				//	slot.prefix, slot.id, base_len, str_len,
+				//	(base_len > str_len) ? "UNDERFLOW" : "ok",
+				//	string);
 				slot.value = std::string(string + base_len, strlen(string) - base_len);
 				*outIndex = slot.id;
 				return true;
 			}
 		}
 
-		// Nothing matched - if this was one of OUR strings, that IS the bug: it fell
-		// through to the real (failing) lookup instead of being caught by a slot.
 		if (strstr(string, "MP/NEURA_"))
 		{
-			printf("[neura-text] NO SLOT MATCHED for our own string: '%s'\n", string);
+			//printf("[neura-text] NO SLOT MATCHED for our own string: '%s'\n", string);
 		}
 
 		return res;
@@ -895,14 +896,14 @@ namespace patches
 				{
 					slot.value_copy = slot.value;
 					*outName = slot.value_copy.c_str();
-					printf("[neura-text] read: type=%d index=%u value='%s'\n", type, index, slot.value.c_str());
+					//printf("[neura-text] read: type=%d index=%u value='%s'\n", type, index, slot.value.c_str());
 					break;
 				}
 			}
 		}
 		else if (index >= 780 && index <= 845)
 		{
-			printf("[neura-text] read-bypass: type=%d index=%u res=%d\n", type, index, res);
+			//printf("[neura-text] read-bypass: type=%d index=%u res=%d\n", type, index, res);
 		}
 
 		return res;
@@ -960,7 +961,7 @@ namespace patches
 			count = min_agent_slots;
 			*reinterpret_cast<uint16_t*>(
 				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + 0x4B32) = count; // i think this is r ight hopefully for all JUP
-			printf("[agents] maxagents floored to %u\n", count);
+			//printf("[agents] maxagents floored to %u\n", count);
 		}
 
 		return count;
@@ -1113,10 +1114,9 @@ namespace patches
 			// always allocate >=48 agent slots so AI can spawn on any map/gametype
 			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
 
+			// hook the snapshot send to delay the client's render clock for lag emulation
 			if (game::SV_SnapshotMP_SendMessageToClient)
-			{
 				sv_snapshot_send_message_hook.create(game::SV_SnapshotMP_SendMessageToClient, sv_snapshot_send_message_stub);
-			}
 
 			scheduler::once([]
 			{

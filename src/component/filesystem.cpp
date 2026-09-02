@@ -11,56 +11,32 @@
 
 namespace filesystem
 {
-	namespace
+	bool initialized = false;
+
+	std::deque<std::filesystem::path>& get_search_paths_internal()
 	{
-		utils::hook::detour fs_startup_hook;
+		static std::deque<std::filesystem::path> search_paths{};
+		return search_paths;
+	}
 
-		bool initialized = false;
+	std::vector<std::filesystem::path> get_paths(const std::filesystem::path& path)
+	{
+		std::vector<std::filesystem::path> paths{};
+		paths.push_back(path);
+		return paths;
+	}
 
-		std::deque<std::filesystem::path>& get_search_paths_internal()
+	bool can_insert_path(const std::filesystem::path& path)
+	{
+		for (const auto& path_ : get_search_paths_internal())
 		{
-			static std::deque<std::filesystem::path> search_paths{};
-			return search_paths;
-		}
-
-		void fs_startup_stub(const char* name)
-		{
-			printf("[FS] Startup\n");
-
-			initialized = true;
-
-			filesystem::register_path(L".iw8-mod");
-			filesystem::register_path(L".s4-mod");
-			filesystem::register_path(L".iw9-mod");
-
-			fs_startup_hook.invoke<void>(name);
-		}
-
-		std::vector<std::filesystem::path> get_paths(const std::filesystem::path& path)
-		{
-			std::vector<std::filesystem::path> paths{};
-			paths.push_back(path);
-			return paths;
-		}
-
-		bool can_insert_path(const std::filesystem::path& path)
-		{
-			for (const auto& path_ : get_search_paths_internal())
+			if (path_ == path)
 			{
-				if (path_ == path)
-				{
-					return false;
-				}
+				return false;
 			}
-
-			return true;
 		}
 
-		const char* sys_default_install_path_stub()
-		{
-			static auto current_path = std::filesystem::current_path().string();
-			return current_path.data();
-		}
+		return true;
 	}
 
 	std::string read_file(const std::string& path)
@@ -200,7 +176,6 @@ namespace filesystem
 		void post_unpack() override
 		{
 			initialized = true;
-
 			filesystem::register_path(L".jup-mod");
 		}
 	};
