@@ -19,31 +19,45 @@ namespace weapon
 	game::dvar_t_IW9* canzooms_dvar = nullptr;
 	game::dvar_t_IW9* always_altswap_dvar = nullptr;
 
-	std::uint32_t pmove_weaponMap_offset  = 0x380; // default: 1.20
-	std::uint32_t pmove_weapState_offset  = 0x50C; // default: 1.20
-	std::uint32_t ps_sprintState_offset   = 0x31C; // default: 1.20
+	std::uint32_t pmove_weaponMap_offset     = 0x658;
+	std::uint32_t pmove_weapState_offset     = 0x8B8;
+	std::uint32_t pmove_weapState_stride     = 0x8C;
+	std::uint32_t pmove_buttons_offset       = 0x10;
+	std::uint32_t ps_weapEquippedData_offset = 0x9D0;
+	std::uint32_t ps_sprintState_offset      = 0x31C;
+
+	constexpr std::uint32_t weap_equipped_data_stride = 60;
+
+	bool button_pressed(const game::pmove_t* pm, unsigned int button)
+	{
+		const auto* words = reinterpret_cast<const std::uint32_t*>(
+			reinterpret_cast<const std::uint8_t*>(pm) + pmove_buttons_offset);
+		return (words[button >> 5] & (0x80000000u >> (button & 31))) != 0;
+	}
+
+	constexpr unsigned int button_ads = 10;
+	constexpr unsigned int button_fire_modifier = 48;
 
 	void* get_weapon_map(game::pmove_t* pm)
 	{
 		return *reinterpret_cast<void**>(reinterpret_cast<std::uint8_t*>(pm) + pmove_weaponMap_offset);
 	}
 
-	game::PlayerActiveWeaponState get_weap_state(game::pmove_t* pm, int index)
-	{
-		return *reinterpret_cast<game::PlayerActiveWeaponState*>(reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + (index * sizeof(game::PlayerActiveWeaponState)));
-	}
-
 	game::PlayerActiveWeaponState* get_weap_state_ptr(game::pmove_t* pm, int index)
 	{
-		return reinterpret_cast<game::PlayerActiveWeaponState*>(reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + (index * sizeof(game::PlayerActiveWeaponState)));
+		return reinterpret_cast<game::PlayerActiveWeaponState*>(
+			reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + (index * pmove_weapState_stride));
 	}
 
-	// this is so so so so extremely ugly, but i think it works sadly :p
-	// too lazy to sig this rn but i think its always the same lmfao
+	game::PlayerActiveWeaponState get_weap_state(game::pmove_t* pm, int index)
+	{
+		return *get_weap_state_ptr(pm, index);
+	}
+
 	game::PlayerEquippedWeaponState* get_weap_equipped_data_ptr(game::pmove_t* pm, int index)
 	{
-		constexpr auto offset = (2 * sizeof(game::PlayerActiveWeaponState)) + (15 * sizeof(game::BgWeaponHandle));
-		return reinterpret_cast<game::PlayerEquippedWeaponState*>(reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + offset + (index * sizeof(game::PlayerEquippedWeaponState)));
+		return reinterpret_cast<game::PlayerEquippedWeaponState*>(
+			reinterpret_cast<std::uint8_t*>(pm->ps) + ps_weapEquippedData_offset + (index * weap_equipped_data_stride));
 	}
 
 	/*
@@ -95,10 +109,10 @@ namespace weapon
 		const game::Weapon* currentWeapon = game::BG_GetCurrentWeaponForPlayer_sig(
 			get_weapon_map(pm), pm->ps);
 
-		uint64_t fireButton = game::PM_GetWeaponFireButton_sig(
-			pm, currentWeapon, hand, pm->cmd.inputFromGamepad);
+		const auto fire_button = game::PM_GetWeaponFireButton_sig(
+			pm, currentWeapon, hand, button_pressed(pm, button_fire_modifier));
 
-		if (pm->cmd.buttons & fireButton)
+		if (button_pressed(pm, fire_button))
 		{
 			int lastHand = game::BG_PlayerLastWeaponHand_sig(get_weapon_map(pm), pm->ps);
 			for (int i = 0; i <= lastHand; i++)
@@ -128,8 +142,7 @@ namespace weapon
 		if (dualWielding)
 			return;
 
-		unsigned int zoomButton = 0x20000;
-		if (pm && pm->cmd.buttons & zoomButton)
+		if (button_pressed(pm, button_ads))
 		{
 			weap_state->weaponState = game::WEAPON_READY;
 			weap_state->weaponTime = 0;
@@ -204,14 +217,30 @@ namespace weapon
 				"48 8B 8E ? ? 00 00 48 8B D7 E8 ? ? ? ? 4C",
 				SETUP_MOD(add(11).rip())); // ???
 
+			// prologue plus the argument shuffle alone is not unique on IW9 - it also matches an unrelated
+			// function that lands first, so the skydive/ladder/hang guard chain has to be part of the pattern
 			batch.add(SETUP_POINTER(game::BG_PlayerDualWieldingWeapon),
-				"48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 49 8B F8 48 8B CA 48 8B DA E8 ?? ?? ?? ?? 84 C0");
+				"48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 49 8B F8 48 8B CA 48 8B DA E8 ? ? ? ? "
+				"84 C0 75 ? 48 8B CB E8 ? ? ? ? 84 C0 74 ? 48 8B CB E8 ? ? ? ? 84 C0 74 ? 66 83 3F 00");
 
 			// nop targets that are both inside PM_Weapon_CheckForChangeWeapon
 			batch.add("nop_target_1", reinterpret_cast<void**>(&nop_target_1),
 				"?? ?? ?? 85 ?? 75 ?? 48 8B 4C 24 ?? 41 0F B6 ?? E8");
 		
 			// offsets
+			batch.add(SETUP_OFFSET(pmove_weapState_stride),
+				"49 63 C0 48 69 F8 ? ? ? ?",
+				SETUP_OFFSET_MOD(add(6).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(ps_weapEquippedData_offset),
+				"66 83 3F 00 74 ? 4C 8B C7 48 8B D3 48 8B CE E8 ? ? ? ? 85 C0 78 ? 48 98 48 6B C0 3C "
+				"48 05 ? ? 00 00 48 03 C3",
+				SETUP_OFFSET_MOD(add(32).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_buttons_offset),
+				"BE 00 00 00 80 83 E1 1F 8B C0 D3 EE ? ? 48 C1 E8 05 48 8B ? 23 74 83 ?",
+				SETUP_OFFSET_MOD(add(24).as<std::uint8_t&>()));
+
 			batch.add(SETUP_OFFSET(pmove_weaponMap_offset),
 				"4D 8B ? 48 8B ? ? ? 00 00 ? 8B ? E8 ? ? ? ? 85 C0 78 ?? 48",
 				SETUP_OFFSET_MOD(add(6).as<std::uint32_t&>()));
@@ -236,14 +265,13 @@ namespace weapon
 				instashoots_dvar = game::Dvar_RegisterBool("pan_instashoots", false, game::DVAR_NOFLAG, "");
 				always_canswap_dvar = game::Dvar_RegisterBool("pan_alwayscanswap", false, game::DVAR_NOFLAG, "");
 				freeze_anim_dvar = game::Dvar_RegisterBool("pan_freezeanim", false, game::DVAR_NOFLAG, "");
-				canzooms_dvar = game::Dvar_RegisterBool("pan_canzooms", false, game::DVAR_NOFLAG, "");				// TODO: IW9 just crashes trying to do pm->cmd.buttons code
+				canzooms_dvar = game::Dvar_RegisterBool("pan_canzooms", false, game::DVAR_NOFLAG, "");
 				always_altswap_dvar = game::Dvar_RegisterBool("pan_alwaysaltswap", false, game::DVAR_NOFLAG, "");
 			}, scheduler::main);
 
 			if (nop_target_1)
 				utils::hook::nop(nop_target_1, 3);
 
-			// TODO: canzooms broken
 			if (game::PM_Weapon_sig)
 				PM_Weapon_hook.create(game::PM_Weapon_sig, PM_Weapon_stub);
 
