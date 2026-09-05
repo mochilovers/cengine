@@ -241,10 +241,10 @@ namespace patches
 			return true;
 		}
 
-		utils::io::create_directory("cicada/tools");
+		utils::io::create_directory("neura/tools");
 
-		if (extract_resource(RES_ACTS_EXE, "cicada/tools/acts.exe") &&
-			extract_resource(RES_ACTS_COMMON_DLL, "cicada/tools/acts-common.dll"))
+		if (extract_resource(RES_ACTS_EXE, "neura/tools/acts.exe") &&
+			extract_resource(RES_ACTS_COMMON_DLL, "neura/tools/acts-common.dll"))
 		{
 			ok_once = true;
 			return true;
@@ -260,8 +260,8 @@ namespace patches
 		const std::string& asset_name, std::string& output)
 	{
 		std::error_code ec;
-		const auto acts_abs = std::filesystem::absolute("cicada/tools/acts.exe", ec).string();
-		const auto tools_dir = std::filesystem::absolute("cicada/tools", ec).string();
+		const auto acts_abs = std::filesystem::absolute("neura/tools/acts.exe", ec).string();
+		const auto tools_dir = std::filesystem::absolute("neura/tools", ec).string();
 
 		std::string cmd = "\"" + acts_abs + "\" gscc \"" + source_abs + "\" -o \"" +
 			out_abs_no_ext + "\" -g mwiii --name \"" + asset_name + "\"";
@@ -383,13 +383,13 @@ namespace patches
 			return;
 		}
 
-		const auto custom_dir = std::string("cicada/custom_scripts");
+		const auto custom_dir = std::string("neura/custom_scripts");
 		if (!utils::io::directory_exists(custom_dir))
 		{
 			return;
 		}
 
-		const auto compiled_dir = std::string("cicada/custom_scripts/compiled");
+		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
 		utils::io::create_directory(compiled_dir);
 
 		const auto custom_files = utils::io::list_files(custom_dir);
