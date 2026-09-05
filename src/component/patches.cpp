@@ -864,11 +864,6 @@ namespace patches
 			if (strstr(string, slot.prefix))
 			{
 				size_t base_len = strlen(slot.prefix) + 1;
-				size_t str_len = strlen(string);
-				//printf("[neura-text] write: prefix='%s' id=%u base_len=%zu str_len=%zu %s -> '%s'\n",
-				//	slot.prefix, slot.id, base_len, str_len,
-				//	(base_len > str_len) ? "UNDERFLOW" : "ok",
-				//	string);
 				slot.value = std::string(string + base_len, strlen(string) - base_len);
 				*outIndex = slot.id;
 				return true;

@@ -87,6 +87,13 @@ namespace game
 	WEAK __int64(*Scr_LinkedForcedIncludes)(game::scrContext_t* scr_context, bool errors_are_fatal) = nullptr;
 	WEAK __int64(*SV_AgentSetupAgentCount)(char*) = nullptr;
 
+	// ScrAPI - the engine's builtin function/method tables the GSC linker resolves against
+	WEAK void* (*ScrAPI_AddFunctionCollection)(void* api, const BuiltinTable* table) = nullptr;
+	WEAK void* (*ScrAPI_AddMethodCollection)(void* api, const BuiltinTable* table) = nullptr;
+	WEAK void (*ScrAPI_Finalize)(void* api) = nullptr;
+	WEAK std::uint16_t (*ScrAPI_FindFunction)(void* api, std::uint64_t name) = nullptr;
+	WEAK std::uint16_t (*ScrAPI_FindMethod)(void* api, std::uint64_t name) = nullptr;
+
 	WEAK bool (*Scr_CastString)(game::scrContext_t* scr_context, __int64* out) = nullptr;
 	WEAK __int64* (*Scr_PeekXHashDvar)(__int64* a1, game::scrContext_t* scr_context, int index) = nullptr;
 	

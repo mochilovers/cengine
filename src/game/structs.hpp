@@ -1109,6 +1109,22 @@ namespace game
 	using builtin_function = void(*)(scrContext_t*);
 	using builtin_method = void(*)(scrContext_t*, scr_entref_t);
 
+	// one entry of a ScrAPI builtin collection; the engine keeps the pointer, so defs must outlive registration
+	struct BuiltinDef
+	{
+		std::uint64_t name;   // HashJupScr of the GSC identifier
+		const void* handler;  // builtin_function or builtin_method
+		std::uint64_t flags;  // low byte 1 = dev-only (devblock required); param bytes are advisory
+	};
+	static_assert(sizeof(BuiltinDef) == 24);
+
+	struct BuiltinTable
+	{
+		const BuiltinDef* defs;
+		std::uint64_t count;
+	};
+	static_assert(sizeof(BuiltinTable) == 16);
+
 	struct ScriptCodePos
 	{
 		const char* m_scriptPos;
