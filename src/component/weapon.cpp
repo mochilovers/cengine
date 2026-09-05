@@ -2,6 +2,8 @@
 #include "loader/component_loader.hpp"
 #include "game/game.hpp"
 
+#include "weapon.hpp"
+
 #include "call_spoofer.hpp"
 
 #include <identification/game.hpp>
@@ -63,6 +65,23 @@ namespace weapon
 	/*
 		ok now actual code :D
 	*/
+
+	constexpr std::uint64_t weapon_swap_states = 0x1E7F9F;
+
+	bool is_weapon_swap_state(int weaponState)
+	{
+		const auto bit = static_cast<unsigned int>(weaponState - 1);
+		return bit < 64 && ((weapon_swap_states >> bit) & 1) != 0;
+	}
+
+	int forced_weap_anim = -1;
+	bool forced_weap_anim_both_hands = false;
+
+	void set_forced_weapon_anim(int anim, bool both_hands)
+	{
+		forced_weap_anim = anim;
+		forced_weap_anim_both_hands = both_hands;
+	}
 
 	utils::hook::detour PM_BeginWeaponChange_hook;
 	void PM_BeginWeaponChange_stub(game::pmove_t* pm, game::pml_t* pml,
@@ -134,7 +153,7 @@ namespace weapon
 			return;
 
 		auto weap_state = get_weap_state_ptr(pm, 0);
-		if (!weap_state || weap_state->weaponState != game::WEAPON_RAISING)
+		if (!weap_state || !is_weapon_swap_state(weap_state->weaponState))
 			return;
 
 		const game::Weapon* currentWeapon = game::BG_GetCurrentWeaponForPlayer_sig(get_weapon_map(pm), pm->ps);
@@ -164,6 +183,13 @@ namespace weapon
 		canzooms_check(pm);
 
 		PM_Weapon_hook.invoke<void>(pm, pml);
+
+		if (forced_weap_anim >= 0)
+		{
+			get_weap_state_ptr(pm, 0)->weapAnim = forced_weap_anim;
+			if (forced_weap_anim_both_hands)
+				get_weap_state_ptr(pm, 1)->weapAnim = forced_weap_anim;
+		}
 	}
 
 	utils::hook::detour CG_UpdateViewWeaponAnim_hook;
