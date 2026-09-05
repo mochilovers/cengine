@@ -106,16 +106,13 @@ namespace command
 			SetConsoleMode(in_handle, in_mode);
 			*/
 
-			printf("neura patch started!\n");
+			printf("neura (cicada) patch started!\n");
 		}
 
 		void post_unpack() override
 		{
 			add("map_restart", []()
 			{
-#ifdef _DEBUG
-				printf("attempting restart\n");
-#endif
 				game::SV_CmdsMP_RequestMapRestart(1, 0);
 			});
 		}
