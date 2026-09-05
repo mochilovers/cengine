@@ -9,15 +9,12 @@ namespace gsc_builtins
 {
 	namespace
 	{
-		// ScrAPI holds both collections inline: functions at +0 (2000 entries), methods at +32000 (3200),
-		// each entry {u64 name, BuiltinDef* def}. Registering past a capacity walks into the next region.
 		constexpr std::uint32_t max_functions = 2000;
 		constexpr std::uint32_t max_methods = 3200;
 
 		constexpr std::uint64_t hash_iv = 0x10000000233;
 		constexpr std::uint64_t hash_start_scr = 0x79D6530B0BB9B5D1;
 
-		// acts hash::HashJupScr - the identifier hash the compiler writes into the import table
 		constexpr std::uint64_t hash_scr(const std::string_view str)
 		{
 			std::uint64_t hash = hash_start_scr;
@@ -29,9 +26,9 @@ namespace gsc_builtins
 			return hash;
 		}
 
-		void nengine_version(game::scrContext_t* /*context*/)
+		void nengine_func(game::scrContext_t* /*context*/)
 		{
-			printf("gsc-builtins: nengine_version() called\n");
+			printf("gsc-builtins: nengine_func() called\n");
 		}
 
 		void nengine_ping(game::scrContext_t* /*context*/, game::scr_entref_t entref)
@@ -41,7 +38,7 @@ namespace gsc_builtins
 
 		const game::BuiltinDef custom_functions[]
 		{
-			{ hash_scr("nengine_version"), reinterpret_cast<const void*>(&nengine_version), 0 },
+			{ hash_scr("nengine_func"), reinterpret_cast<const void*>(&nengine_func), 0 },
 		};
 
 		const game::BuiltinDef custom_methods[]
@@ -64,7 +61,6 @@ namespace gsc_builtins
 
 		void register_builtins(void* api)
 		{
-			// the instance can be reconstructed, which drops our entries and rewinds the count
 			if (api == registered_api && *function_count(api) >= registered_function_count)
 			{
 				return;
@@ -73,8 +69,6 @@ namespace gsc_builtins
 			if (*function_count(api) + std::size(custom_functions) > max_functions ||
 				*method_count(api) + std::size(custom_methods) > max_methods)
 			{
-				printf("gsc-builtins: no room in the builtin tables (%u functions, %u methods used)\n",
-					*function_count(api), *method_count(api));
 				return;
 			}
 
@@ -83,17 +77,16 @@ namespace gsc_builtins
 
 			game::ScrAPI_AddFunctionCollection(api, &functions);
 			game::ScrAPI_AddMethodCollection(api, &methods);
-
-			// FindMethod's own lazy sort re-sorts the function table instead of the method table, so the
-			// method collection must be sorted here while both dirty flags are still set.
 			game::ScrAPI_Finalize(api);
 
 			registered_api = api;
 			registered_function_count = *function_count(api);
 
-			printf("gsc-builtins: registered %zu function(s) and %zu method(s) (%u/%u, %u/%u used)\n",
+			/*
+			printf("registered %zu function(s) and %zu method(s) (%u/%u, %u/%u used)\n",
 				std::size(custom_functions), std::size(custom_methods),
 				*function_count(api), max_functions, *method_count(api), max_methods);
+			*/
 		}
 
 		utils::hook::detour find_function_hook;
@@ -137,12 +130,9 @@ namespace gsc_builtins
 			if (!game::ScrAPI_AddFunctionCollection || !game::ScrAPI_AddMethodCollection ||
 				!game::ScrAPI_Finalize || !game::ScrAPI_FindFunction || !game::ScrAPI_FindMethod)
 			{
-				printf("gsc-builtins: ScrAPI signatures missing, custom builtins disabled\n");
 				return;
 			}
 
-			// the linker hands us the api instance as the first argument, so registration needs no
-			// scrContext offset and cannot race the instance's construction
 			find_function_hook.create(game::ScrAPI_FindFunction, find_function_stub);
 			find_method_hook.create(game::ScrAPI_FindMethod, find_method_stub);
 		}
