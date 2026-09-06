@@ -186,9 +186,11 @@ namespace weapon
 
 		if (forced_weap_anim >= 0)
 		{
-			get_weap_state_ptr(pm, 0)->weapAnim = forced_weap_anim;
-			if (forced_weap_anim_both_hands)
-				get_weap_state_ptr(pm, 1)->weapAnim = forced_weap_anim;
+			const int last_hand = game::BG_PlayerLastWeaponHand_sig(get_weapon_map(pm), pm->ps);
+			const int hands = forced_weap_anim_both_hands ? last_hand : 0;
+
+			for (int i = 0; i <= hands; i++)
+				get_weap_state_ptr(pm, i)->weapAnim = forced_weap_anim;
 		}
 	}
 
