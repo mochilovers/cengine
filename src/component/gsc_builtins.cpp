@@ -3,6 +3,7 @@
 
 #include "game/game.hpp"
 
+#include "gsc_builtins.hpp"
 #include "weapon.hpp"
 #include "scheduler.hpp"
 
@@ -15,19 +16,22 @@ namespace gsc_builtins
 		constexpr std::uint32_t max_functions = 2000;
 		constexpr std::uint32_t max_methods = 3200;
 
-		constexpr std::uint64_t hash_iv = 0x10000000233;
-		constexpr std::uint64_t hash_start_scr = 0x79D6530B0BB9B5D1;
+		constexpr std::uint32_t scr_stack_top_offset = 49800;
+		constexpr std::uint32_t scr_param_count_offset = 49812;
 
-		constexpr std::uint64_t hash_scr(const std::string_view str)
+		std::vector<game::BuiltinDef>& custom_functions()
 		{
-			std::uint64_t hash = hash_start_scr;
-			for (const auto c : str)
-			{
-				const auto lower = static_cast<std::uint8_t>(c >= 'A' && c <= 'Z' ? c + 32 : c);
-				hash = (hash ^ lower) * hash_iv;
-			}
-			return hash;
+			static std::vector<game::BuiltinDef> functions;
+			return functions;
 		}
+
+		std::vector<game::BuiltinDef>& custom_methods()
+		{
+			static std::vector<game::BuiltinDef> methods;
+			return methods;
+		}
+
+		bool registered = false;
 
 		void nengine_func(game::scrContext_t* /*context*/)
 		{
@@ -44,39 +48,6 @@ namespace gsc_builtins
 			printf("gsc-builtins: nengine_ping() called on ent %u:%u\n", entref.entnum, entref.classnum);
 		}
 
-		constexpr std::uint32_t scr_stack_top_offset = 49800;
-		constexpr std::uint32_t scr_param_count_offset = 49812;
-
-		const game::VariableValue* get_param(game::scrContext_t* context, std::uint32_t index)
-		{
-			auto* base = reinterpret_cast<std::uint8_t*>(context);
-			if (index >= *reinterpret_cast<std::uint32_t*>(base + scr_param_count_offset))
-			{
-				return nullptr;
-			}
-
-			return *reinterpret_cast<game::VariableValue**>(base + scr_stack_top_offset) - index;
-		}
-
-		std::optional<int> get_param_int(game::scrContext_t* context, std::uint32_t index)
-		{
-			const auto* value = get_param(context, index);
-			if (!value)
-			{
-				return std::nullopt;
-			}
-
-			switch (value->type)
-			{
-			case game::VAR_INTEGER:
-				return value->u.intValue;
-			case game::VAR_FLOAT:
-				return static_cast<int>(value->u.floatValue);
-			default:
-				return std::nullopt;
-			}
-		}
-
 		void nengine_set_anim(game::scrContext_t* context, game::scr_entref_t /*entref*/)
 		{
 			const auto anim = get_param_int(context, 0);
@@ -87,18 +58,6 @@ namespace gsc_builtins
 
 			weapon::set_forced_weapon_anim(*anim, get_param_int(context, 1).value_or(0) != 0);
 		}
-
-		const game::BuiltinDef custom_functions[]
-		{
-			{ hash_scr("nengine_func"), reinterpret_cast<const void*>(&nengine_func), 0 },
-			{ hash_scr("nengine_mr"), reinterpret_cast<const void*>(&nengine_mr), 0 },
-		};
-
-		const game::BuiltinDef custom_methods[]
-		{
-			{ hash_scr("nengine_ping"), reinterpret_cast<const void*>(&nengine_ping), 0 },
-			{ hash_scr("nengine_set_anim"), reinterpret_cast<const void*>(&nengine_set_anim), 0 },
-		};
 
 		std::uint32_t* function_count(void* api)
 		{
@@ -116,7 +75,7 @@ namespace gsc_builtins
 
 		bool builtins_present(void* api)
 		{
-			for (const auto& def : custom_functions)
+			for (const auto& def : custom_functions())
 			{
 				if (!find_function_hook.invoke<std::uint16_t>(api, def.name))
 				{
@@ -124,7 +83,7 @@ namespace gsc_builtins
 				}
 			}
 
-			for (const auto& def : custom_methods)
+			for (const auto& def : custom_methods())
 			{
 				if (!find_method_hook.invoke<std::uint16_t>(api, def.name))
 				{
@@ -137,22 +96,28 @@ namespace gsc_builtins
 
 		bool add_collections(void* api)
 		{
+			if (custom_functions().empty() && custom_methods().empty())
+			{
+				return false;
+			}
+
 			if (builtins_present(api))
 			{
 				return false;
 			}
 
-			if (*function_count(api) + std::size(custom_functions) > max_functions ||
-				*method_count(api) + std::size(custom_methods) > max_methods)
+			if (*function_count(api) + custom_functions().size() > max_functions ||
+				*method_count(api) + custom_methods().size() > max_methods)
 			{
 				return false;
 			}
 
-			const game::BuiltinTable functions{ custom_functions, std::size(custom_functions) };
-			const game::BuiltinTable methods{ custom_methods, std::size(custom_methods) };
+			const game::BuiltinTable functions{ custom_functions().data(), custom_functions().size() };
+			const game::BuiltinTable methods{ custom_methods().data(), custom_methods().size() };
 
 			game::ScrAPI_AddFunctionCollection(api, &functions);
 			game::ScrAPI_AddMethodCollection(api, &methods);
+			registered = true;
 			return true;
 		}
 
@@ -164,6 +129,8 @@ namespace gsc_builtins
 
 		void register_builtins(void* api)
 		{
+			// FindMethod's lazy sort only re-sorts the function region, so a runtime
+			// AddMethodCollection must be followed by Finalize or method lookup breaks
 			if (add_collections(api))
 			{
 				finalize_hook.invoke<void>(api);
@@ -180,6 +147,124 @@ namespace gsc_builtins
 		{
 			register_builtins(api);
 			return find_method_hook.invoke<std::uint16_t>(api, name);
+		}
+	}
+
+	void add_function(const std::string_view name, const function_t handler)
+	{
+		if (registered)
+		{
+			printf("gsc-builtins: '%.*s' added after link, ignored\n", static_cast<int>(name.size()), name.data());
+			return;
+		}
+
+		custom_functions().emplace_back(game::BuiltinDef{ hash_scr(name), reinterpret_cast<const void*>(handler), 0 });
+	}
+
+	void add_method(const std::string_view name, const method_t handler)
+	{
+		if (registered)
+		{
+			printf("gsc-builtins: '%.*s' added after link, ignored\n", static_cast<int>(name.size()), name.data());
+			return;
+		}
+
+		custom_methods().emplace_back(game::BuiltinDef{ hash_scr(name), reinterpret_cast<const void*>(handler), 0 });
+	}
+
+	std::uint32_t get_param_count(game::scrContext_t* context)
+	{
+		auto* base = reinterpret_cast<std::uint8_t*>(context);
+		return *reinterpret_cast<std::uint32_t*>(base + scr_param_count_offset);
+	}
+
+	const game::VariableValue* get_param(game::scrContext_t* context, const std::uint32_t index)
+	{
+		if (index >= get_param_count(context))
+		{
+			return nullptr;
+		}
+
+		auto* base = reinterpret_cast<std::uint8_t*>(context);
+		return *reinterpret_cast<game::VariableValue**>(base + scr_stack_top_offset) - index;
+	}
+
+	std::optional<int> get_param_int(game::scrContext_t* context, const std::uint32_t index)
+	{
+		const auto* value = get_param(context, index);
+		if (!value)
+		{
+			return std::nullopt;
+		}
+
+		switch (value->type)
+		{
+		case game::VAR_INTEGER:
+			return value->u.intValue;
+		case game::VAR_FLOAT:
+			return static_cast<int>(value->u.floatValue);
+		default:
+			return std::nullopt;
+		}
+	}
+
+	std::optional<float> get_param_float(game::scrContext_t* context, const std::uint32_t index)
+	{
+		const auto* value = get_param(context, index);
+		if (!value)
+		{
+			return std::nullopt;
+		}
+
+		switch (value->type)
+		{
+		case game::VAR_INTEGER:
+			return static_cast<float>(value->u.intValue);
+		case game::VAR_FLOAT:
+			return value->u.floatValue;
+		default:
+			return std::nullopt;
+		}
+	}
+
+	std::optional<std::string> get_param_string(game::scrContext_t* context, const std::uint32_t index)
+	{
+		const auto* value = get_param(context, index);
+		if (!value || value->type != game::VAR_STRING || !game::Scr_GetString)
+		{
+			return std::nullopt;
+		}
+
+		const auto* string = game::Scr_GetString(context, index);
+		if (!string)
+		{
+			return std::nullopt;
+		}
+
+		return std::string(string);
+	}
+
+	void push_int(game::scrContext_t* context, const int value)
+	{
+		if (game::Scr_AddInt)
+		{
+			game::Scr_AddInt(context, value);
+		}
+	}
+
+	void push_float(game::scrContext_t* context, const float value)
+	{
+		if (game::Scr_AddFloat)
+		{
+			game::Scr_AddFloat(context, value);
+		}
+	}
+
+	void push_string(game::scrContext_t* context, const char* value)
+	{
+		if (game::Scr_AddString)
+		{
+			game::Scr_AddString(context, value);
 		}
 	}
 
@@ -211,6 +296,11 @@ namespace gsc_builtins
 			{
 				return;
 			}
+
+			add_function("nengine_func", nengine_func);
+			add_function("nengine_mr", nengine_mr);
+			add_method("nengine_ping", nengine_ping);
+			add_method("nengine_set_anim", nengine_set_anim);
 
 			find_function_hook.create(game::ScrAPI_FindFunction, find_function_stub);
 			find_method_hook.create(game::ScrAPI_FindMethod, find_method_stub);

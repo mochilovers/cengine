@@ -20,3 +20,7 @@
 [submodule "deps/xxhash"]
 	path = deps/xxhash
 	url = https://github.com/stbrumme/xxhash
+[submodule "deps/json"]
+	path = deps/json
+	url = https://github.com/nlohmann/json.git
+	branch = develop

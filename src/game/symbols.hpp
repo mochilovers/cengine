@@ -99,6 +99,11 @@ namespace game
 	
 	WEAK const char* (*Scr_GetString)(scrContext_t* context, unsigned int index) = nullptr;
 
+	// builtin return values: pushed onto the VM stack, no matching pop
+	WEAK void (*Scr_AddInt)(scrContext_t* context, int value) = nullptr;
+	WEAK void (*Scr_AddFloat)(scrContext_t* context, float value) = nullptr;
+	WEAK void (*Scr_AddString)(scrContext_t* context, const char* value) = nullptr;
+
 	//WEAK unsigned int(*Scr_LoadScript)(game::scrContext_t* scr_context, const char* filename) = nullptr;
 	//WEAK unsigned int(*Scr_LoadScript_IW9)(game::scrContext_t* scr_context, std::uint64_t filename) = nullptr;
 	WEAK unsigned int(*Scr_LoadScript_JUP)(game::scrContext_t* scr_context, std::uint64_t filename, bool errorIfMissing) = nullptr;
