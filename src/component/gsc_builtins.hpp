@@ -26,6 +26,9 @@ namespace gsc_builtins
 	void add_function(std::string_view name, function_t handler);
 	void add_method(std::string_view name, method_t handler);
 
+	bool builtins_ready();
+	std::uint16_t find_builtin(std::uint64_t name, bool method);
+
 	std::uint32_t get_param_count(game::scrContext_t* context);
 	const game::VariableValue* get_param(game::scrContext_t* context, std::uint32_t index);
 

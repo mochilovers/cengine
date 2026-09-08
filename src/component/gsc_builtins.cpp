@@ -32,6 +32,7 @@ namespace gsc_builtins
 		}
 
 		bool registered = false;
+		void* active_api = nullptr;
 
 		void nengine_func(game::scrContext_t* /*context*/)
 		{
@@ -139,15 +140,36 @@ namespace gsc_builtins
 
 		std::uint16_t find_function_stub(void* api, std::uint64_t name)
 		{
+			active_api = api;
 			register_builtins(api);
 			return find_function_hook.invoke<std::uint16_t>(api, name);
 		}
 
 		std::uint16_t find_method_stub(void* api, std::uint64_t name)
 		{
+			active_api = api;
 			register_builtins(api);
 			return find_method_hook.invoke<std::uint16_t>(api, name);
 		}
+	}
+
+	bool builtins_ready()
+	{
+		return active_api != nullptr;
+	}
+
+	std::uint16_t find_builtin(const std::uint64_t name, const bool method)
+	{
+		if (!active_api)
+		{
+			return 0;
+		}
+
+		register_builtins(active_api);
+
+		return method
+			? find_method_hook.invoke<std::uint16_t>(active_api, name)
+			: find_function_hook.invoke<std::uint16_t>(active_api, name);
 	}
 
 	void add_function(const std::string_view name, const function_t handler)
@@ -265,6 +287,10 @@ namespace gsc_builtins
 		if (game::Scr_AddString)
 		{
 			game::Scr_AddString(context, value);
+
+			auto* base = reinterpret_cast<std::uint8_t*>(context);
+			const auto* top = *reinterpret_cast<game::VariableValue**>(base + scr_stack_top_offset);
+			printf("gsc-builtins: push_string('%s') slot type=%d index=%u\n", value, top->type, top->u.stringValue);
 		}
 	}
 
@@ -287,6 +313,17 @@ namespace gsc_builtins
 
 			batch.add(SETUP_POINTER(game::ScrAPI_FindMethod),
 				"48 89 54 24 10 53 48 83 EC 30 80 B9 09 45 01 00 00 48 8B D9 75");
+
+			batch.add(SETUP_POINTER(game::Scr_AddInt),
+				"40 53 48 83 EC 20 48 8B DA E8 ? ? ? ? C6 40 08 06 48 89 18 48 83 C4 20 5B C3");
+
+			batch.add(SETUP_POINTER(game::Scr_AddFloat),
+				"48 83 EC 38 C5 F8 29 74 24 20 C5 F8 28 F1 E8 ? ? ? ? C5 FA 11 30 "
+				"C5 F8 28 74 24 20 C6 40 08 05 48 83 C4 38 C3");
+
+			batch.add(SETUP_POINTER(game::Scr_AddString),
+				"48 89 5C 24 08 57 48 83 EC 30 48 8B DA E8 ? ? ? ? 41 B1 07 "
+				"C6 44 24 20 01 45 33 C0 48 8D 4C 24 50 48 8B D3 48 8B F8 C6 ? 08 02");
 		}
 
 		void post_unpack() override

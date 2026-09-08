@@ -202,10 +202,17 @@ namespace session
 
 		void nengine_session_set(game::scrContext_t* context)
 		{
+			const auto* key_param = gsc_builtins::get_param(context, 0);
 			const auto key = gsc_builtins::get_param_string(context, 0);
 			const auto* param = gsc_builtins::get_param(context, 1);
+
 			if (!key || key->empty() || !param)
 			{
+				printf("session: unusable key (params=%u key_type=%d key_raw=%llx value_type=%d)\n",
+					gsc_builtins::get_param_count(context),
+					key_param ? key_param->type : -1,
+					key_param ? *reinterpret_cast<const std::uint64_t*>(&key_param->u) : 0ull,
+					param ? param->type : -1);
 				return;
 			}
 
@@ -334,6 +341,8 @@ namespace session
 			utils::io::create_directory(sessions_dir);
 			const auto written = utils::io::write_file(session_path(*name), doc.dump(4));
 
+			printf("session: '%s' written=%d values=%zu\n", name->data(), written ? 1 : 0, store.size());
+
 			gsc_builtins::push_int(context, written ? 1 : 0);
 		}
 
@@ -377,6 +386,7 @@ namespace session
 				return;
 			}
 
+			printf("session: delete('%s')\n", name->data());
 			const auto removed = utils::io::remove_file(session_path(*name));
 			if (removed && read_default() == *name)
 			{
@@ -403,6 +413,7 @@ namespace session
 			}
 
 			pushed_string = names[index];
+			printf("session: list_name(%d) pushing '%s'\n", index, pushed_string.data());
 			gsc_builtins::push_string(context, pushed_string.data());
 		}
 
@@ -416,6 +427,7 @@ namespace session
 			}
 
 			const auto name = sanitize(*raw);
+			printf("session: set_default('%s')\n", name.data());
 			if (!name.empty() && !utils::io::file_exists(session_path(name)))
 			{
 				gsc_builtins::push_int(context, 0);
@@ -428,6 +440,7 @@ namespace session
 		void nengine_session_default(game::scrContext_t* context)
 		{
 			pushed_string = read_default();
+			printf("session: default() pushing '%s'\n", pushed_string.data());
 			gsc_builtins::push_string(context, pushed_string.data());
 		}
 	}

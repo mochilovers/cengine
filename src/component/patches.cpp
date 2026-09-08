@@ -3,6 +3,7 @@
 
 #include "scheduler.hpp"
 #include "asset_port.hpp"
+#include "gsc_builtins.hpp"
 
 #include "game/game.hpp"
 #include <identification/game.hpp>
@@ -653,6 +654,15 @@ namespace patches
 					printf("gsc: %llx: %llx compiled as engine builtin (kind %u) but is our own "
 						"function - qualify the call with its namespace\n",
 						asset.name, import.name, kind);
+					++report.unresolved;
+					continue;
+				}
+
+				if (gsc_builtins::builtins_ready() &&
+					!gsc_builtins::find_builtin(import.name, kind == 9 || kind == 0xB))
+				{
+					printf("gsc: %llx: builtin %llx (kind %u, params=%u) is not registered\n",
+						asset.name, import.name, kind, import.param_count);
 					++report.unresolved;
 					continue;
 				}
