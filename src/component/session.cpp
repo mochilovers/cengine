@@ -36,6 +36,7 @@ namespace session
 		};
 
 		std::map<std::string, stored_value> store;
+		std::map<std::string, std::string> dvars;
 		std::string pushed_string;
 
 		std::string sanitize(const std::string& name)
@@ -198,21 +199,16 @@ namespace session
 		void nengine_session_clear(game::scrContext_t* /*context*/)
 		{
 			store.clear();
+			dvars.clear();
 		}
 
 		void nengine_session_set(game::scrContext_t* context)
 		{
-			const auto* key_param = gsc_builtins::get_param(context, 0);
 			const auto key = gsc_builtins::get_param_string(context, 0);
 			const auto* param = gsc_builtins::get_param(context, 1);
 
 			if (!key || key->empty() || !param)
 			{
-				printf("session: unusable key (params=%u key_type=%d key_raw=%llx value_type=%d)\n",
-					gsc_builtins::get_param_count(context),
-					key_param ? key_param->type : -1,
-					key_param ? *reinterpret_cast<const std::uint64_t*>(&key_param->u) : 0ull,
-					param ? param->type : -1);
 				return;
 			}
 
@@ -241,7 +237,6 @@ namespace session
 				std::memcpy(value.vector_value, param->u.vectorValue, sizeof(value.vector_value));
 				break;
 			default:
-				printf("session: key '%s' has unsupported type %d, skipped\n", key->data(), param->type);
 				return;
 			}
 
@@ -328,6 +323,7 @@ namespace session
 			nlohmann::json doc;
 			doc["version"] = 1;
 			doc["values"] = nlohmann::json::object();
+			doc["dvars"] = nlohmann::json::object();
 
 			for (const auto& [key, value] : store)
 			{
@@ -338,10 +334,13 @@ namespace session
 				}
 			}
 
+			for (const auto& [dvar, value] : dvars)
+			{
+				doc["dvars"][dvar] = value;
+			}
+
 			utils::io::create_directory(sessions_dir);
 			const auto written = utils::io::write_file(session_path(*name), doc.dump(4));
-
-			printf("session: '%s' written=%d values=%zu\n", name->data(), written ? 1 : 0, store.size());
 
 			gsc_builtins::push_int(context, written ? 1 : 0);
 		}
@@ -374,6 +373,18 @@ namespace session
 				}
 			}
 
+			dvars.clear();
+			if (doc.contains("dvars") && doc["dvars"].is_object())
+			{
+				for (const auto& [dvar, node] : doc["dvars"].items())
+				{
+					if (node.is_string())
+					{
+						dvars[dvar] = node.get<std::string>();
+					}
+				}
+			}
+
 			gsc_builtins::push_int(context, 1);
 		}
 
@@ -386,7 +397,6 @@ namespace session
 				return;
 			}
 
-			printf("session: delete('%s')\n", name->data());
 			const auto removed = utils::io::remove_file(session_path(*name));
 			if (removed && read_default() == *name)
 			{
@@ -413,7 +423,34 @@ namespace session
 			}
 
 			pushed_string = names[index];
-			printf("session: list_name(%d) pushing '%s'\n", index, pushed_string.data());
+			gsc_builtins::push_string(context, pushed_string.data());
+		}
+
+		void nengine_session_set_dvar(game::scrContext_t* context)
+		{
+			const auto name = gsc_builtins::get_param_string(context, 0);
+			const auto value = gsc_builtins::get_param_string(context, 1);
+
+			if (!name || name->empty() || !value)
+			{
+				return;
+			}
+
+			dvars[*name] = *value;
+		}
+
+		void nengine_session_dvar(game::scrContext_t* context)
+		{
+			const auto name = gsc_builtins::get_param_string(context, 0);
+			const auto entry = name ? dvars.find(*name) : dvars.end();
+
+			if (entry == dvars.end())
+			{
+				gsc_builtins::push_string(context, "");
+				return;
+			}
+
+			pushed_string = entry->second;
 			gsc_builtins::push_string(context, pushed_string.data());
 		}
 
@@ -427,7 +464,6 @@ namespace session
 			}
 
 			const auto name = sanitize(*raw);
-			printf("session: set_default('%s')\n", name.data());
 			if (!name.empty() && !utils::io::file_exists(session_path(name)))
 			{
 				gsc_builtins::push_int(context, 0);
@@ -440,7 +476,6 @@ namespace session
 		void nengine_session_default(game::scrContext_t* context)
 		{
 			pushed_string = read_default();
-			printf("session: default() pushing '%s'\n", pushed_string.data());
 			gsc_builtins::push_string(context, pushed_string.data());
 		}
 	}
@@ -467,6 +502,8 @@ namespace session
 			gsc_builtins::add_function("nengine_session_delete", nengine_session_delete);
 			gsc_builtins::add_function("nengine_session_list_count", nengine_session_list_count);
 			gsc_builtins::add_function("nengine_session_list_name", nengine_session_list_name);
+			gsc_builtins::add_function("nengine_session_set_dvar", nengine_session_set_dvar);
+			gsc_builtins::add_function("nengine_session_dvar", nengine_session_dvar);
 			gsc_builtins::add_function("nengine_session_set_default", nengine_session_set_default);
 			gsc_builtins::add_function("nengine_session_default", nengine_session_default);
 		}

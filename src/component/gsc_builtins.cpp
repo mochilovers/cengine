@@ -287,10 +287,6 @@ namespace gsc_builtins
 		if (game::Scr_AddString)
 		{
 			game::Scr_AddString(context, value);
-
-			auto* base = reinterpret_cast<std::uint8_t*>(context);
-			const auto* top = *reinterpret_cast<game::VariableValue**>(base + scr_stack_top_offset);
-			printf("gsc-builtins: push_string('%s') slot type=%d index=%u\n", value, top->type, top->u.stringValue);
 		}
 	}
 
