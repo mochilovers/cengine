@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 
+#include "patches.hpp"
+
 #include "scheduler.hpp"
 #include "asset_port.hpp"
 #include "gsc_builtins.hpp"
@@ -124,8 +126,10 @@ namespace patches
 	{
 		std::string data; 
 		GscObjAsset* asset; 
+		std::string name;
 	};
 	static std::unordered_map<std::uint64_t, custom_gsc_script> custom_gsc_scripts; // key: name hash (63-bit masked)
+	static std::unordered_map<std::uint64_t, const GscObjAsset*> engine_gsc_scripts;
 
 	static utils::memory::allocator custom_gsc_allocator;
 
@@ -371,7 +375,7 @@ namespace patches
 		printf("custom gsc '%s' -> %llx placed in region (%zu bytes @ %p)\n",
 			display_name.data(), hash, size, custom_region_cursor);
 
-		custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset };
+		custom_gsc_scripts[hash & 0x7FFFFFFFFFFFFFFF] = { std::move(data), custom_asset, display_name };
 
 		custom_region_cursor += size;
 	}
@@ -722,6 +726,11 @@ namespace patches
 			printf("type69 miss: %llx\n", masked);
 		}
 
+		if (miss_asset && miss_asset->buffer)
+		{
+			engine_gsc_scripts[masked] = miss_asset;
+		}
+
 		return asset_header;
 	}
 
@@ -729,6 +738,7 @@ namespace patches
 	__int64 link_forced_includes_stub(void* linker, bool errors_are_fatal)
 	{
 		custom_gsc_scripts.clear();
+		engine_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
 		custom_region_cursor = custom_region_base; // ok if both null
 
@@ -984,6 +994,62 @@ namespace patches
 		if (delay > 0)
 			*reinterpret_cast<int*>(static_cast<char*>(client) + 0x64F0) += delay;
 		return ret;
+	}
+
+	std::string describe_script_offset(const GscObj23* obj, const std::uint32_t offset)
+	{
+		const auto* exports = reinterpret_cast<const GscExport*>(
+			reinterpret_cast<const std::uint8_t*>(obj) + obj->export_offset);
+
+		const GscExport* best = nullptr;
+		for (std::uint16_t i = 0; i < obj->export_count; ++i)
+		{
+			if (exports[i].cseg_offset > offset)
+			{
+				continue;
+			}
+
+			if (!best || exports[i].cseg_offset > best->cseg_offset)
+			{
+				best = &exports[i];
+			}
+		}
+
+		if (!best)
+		{
+			return std::format("+0x{:X}", offset);
+		}
+
+		return std::format("+0x{:X} (fn_{:016x}+0x{:X})", offset, best->name, offset - best->cseg_offset);
+	}
+
+	std::optional<std::string> describe_script_address(const std::uint64_t address)
+	{
+		for (const auto& [masked_hash, script] : custom_gsc_scripts)
+		{
+			const auto base = reinterpret_cast<std::uint64_t>(script.asset->buffer);
+			if (address < base || address >= base + script.asset->len)
+			{
+				continue;
+			}
+
+			return script.name + ".gsc" + describe_script_offset(script.asset->buffer,
+				static_cast<std::uint32_t>(address - base));
+		}
+
+		for (const auto& [masked_hash, asset] : engine_gsc_scripts)
+		{
+			const auto base = reinterpret_cast<std::uint64_t>(asset->buffer);
+			if (address < base || address >= base + asset->len)
+			{
+				continue;
+			}
+
+			return std::format("script_{:016x}", masked_hash) + describe_script_offset(asset->buffer,
+				static_cast<std::uint32_t>(address - base));
+		}
+
+		return {};
 	}
 
 	class component final : public component_interface

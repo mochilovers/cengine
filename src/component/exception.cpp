@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 
 #include "scheduler.hpp"
+#include "patches.hpp"
 
 #include "game/game.hpp"
 
@@ -10,6 +11,8 @@
 #include <utils/minidump.hpp>
 #include <utils/string.hpp>
 #include <utils/thread.hpp>
+
+#include <DbgHelp.h>
 
 //#include <version.hpp>
 
@@ -143,33 +146,83 @@ namespace exception
 			return registers_scroll;
 		}
 
-		std::string get_callstack_summary(void* exception_addr, int trace_depth = 32)
+		// RtlCaptureStackBackTrace walks the filter's own frames, not the faulting ones,
+		// so the unwind has to start from the exception context record.
+		std::string get_callstack_summary(const LPEXCEPTION_POINTERS exceptioninfo, int trace_depth = 32)
 		{
 			std::string callstack_scroll("callstack:\r\n{\r\n");
 
-			void* backtrace_stack[32]; int backtrace_stack_size = ARRAYSIZE(backtrace_stack);
-			if (trace_depth > backtrace_stack_size) trace_depth = backtrace_stack_size;
+			auto context = *exceptioninfo->ContextRecord;
 
-			size_t count = RtlCaptureStackBackTrace(0, trace_depth, backtrace_stack, NULL);
+			STACKFRAME64 frame{};
+			frame.AddrPC.Offset = context.Rip;
+			frame.AddrPC.Mode = AddrModeFlat;
+			frame.AddrFrame.Offset = context.Rbp;
+			frame.AddrFrame.Mode = AddrModeFlat;
+			frame.AddrStack.Offset = context.Rsp;
+			frame.AddrStack.Mode = AddrModeFlat;
 
-			auto itr = std::find(backtrace_stack, backtrace_stack + backtrace_stack_size, exception_addr);
-			auto exception_start_index = std::distance(backtrace_stack, itr);
+			const auto process = GetCurrentProcess();
+			SymInitialize(process, nullptr, TRUE);
 
-			for (size_t i = exception_start_index; i < count; i++)
+			for (int i = 0; i < trace_depth; ++i)
 			{
-				const auto from = utils::nt::library::get_by_address(backtrace_stack[i]);
-				size_t rva = reinterpret_cast<uint64_t>(backtrace_stack[i]) - reinterpret_cast<uint64_t>(from.get_ptr());
-
-				// i have my IDA rebased to 0x0 -mikey
-				//if (from.get_name() == "game_dx12_ship_replay.exe"s) rva += 0x140000000;
-
-				if (from.get_name() == "cod23-cod.exe"s)
+				if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, GetCurrentThread(), &frame, &context,
+					nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr) || !frame.AddrPC.Offset)
 				{
-					callstack_scroll.append(std::format("\t{}: {:012X}\r\n", from.get_name(), rva));
+					break;
 				}
+
+				const auto from = utils::nt::library::get_by_address(reinterpret_cast<void*>(frame.AddrPC.Offset));
+				if (!from)
+				{
+					continue;
+				}
+
+				const auto rva = frame.AddrPC.Offset - reinterpret_cast<uint64_t>(from.get_ptr());
+				callstack_scroll.append(std::format("\t{}: {:012X}\r\n", from.get_name(), rva));
 			}
 
+			SymCleanup(process);
 			return callstack_scroll.append("}");
+		}
+
+		// the VM keeps no unwindable frames, so an injected script that faults leaves nothing in
+		// the native callstack - its bytecode addresses only survive as raw stack words.
+		std::string get_script_frames(const LPEXCEPTION_POINTERS exceptioninfo)
+		{
+			std::string scroll("custom script addresses:\r\n{\r\n");
+
+			std::vector<std::string> seen;
+			const auto note = [&](const std::uint64_t value)
+				{
+					auto described = patches::describe_script_address(value);
+					if (!described || std::find(seen.begin(), seen.end(), *described) != seen.end())
+					{
+						return;
+					}
+
+					scroll.append(std::format("\t{:016X}: {}\r\n", value, *described));
+					seen.push_back(std::move(*described));
+				};
+
+			const auto* ctx = exceptioninfo->ContextRecord;
+			for (const auto reg : { ctx->Rax, ctx->Rbx, ctx->Rcx, ctx->Rdx, ctx->Rsi, ctx->Rdi,
+				ctx->R8, ctx->R9, ctx->R10, ctx->R11, ctx->R12, ctx->R13, ctx->R14, ctx->R15 })
+			{
+				note(reg);
+			}
+
+			NT_TIB* tib = reinterpret_cast<NT_TIB*>(NtCurrentTeb());
+			const auto stack_top = reinterpret_cast<std::uint64_t>(tib->StackBase);
+			auto* word = reinterpret_cast<const std::uint64_t*>(ctx->Rsp & ~7ull);
+
+			for (; reinterpret_cast<std::uint64_t>(word) < stack_top; ++word)
+			{
+				note(*word);
+			}
+
+			return scroll.append("}");
 		}
 
 		std::string generate_crash_info(const LPEXCEPTION_POINTERS exceptioninfo)
@@ -206,7 +259,7 @@ namespace exception
 
 			if (exceptioninfo->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
 			{
-				line(utils::string::va("\r\nExtended Info: Attempted to %s 0x%012X",
+				line(utils::string::va("\r\nExtended Info: Attempted to %s 0x%012llX",
 					exceptioninfo->ExceptionRecord->ExceptionInformation[0] == 1 ? "write to" : "read from",
 					exceptioninfo->ExceptionRecord->ExceptionInformation[1]));
 			}
@@ -220,7 +273,8 @@ namespace exception
 		//		load_stream_ctx.last_ret_addr, load_stream_ctx.last_stream_start, load_stream_ctx.last_stream_size));
 
 			line("\r\n");
-			line(get_callstack_summary(rip_address));
+			line(get_callstack_summary(exceptioninfo));
+			line(get_script_frames(exceptioninfo));
 			line(get_memory_registers(exceptioninfo));
 
 			return info; //
