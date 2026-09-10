@@ -395,6 +395,7 @@ namespace patches
 		}
 
 		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
+		utils::io::remove_directory(compiled_dir);
 		utils::io::create_directory(compiled_dir);
 
 		const auto custom_files = utils::io::list_files(custom_dir);
@@ -430,49 +431,30 @@ namespace patches
 				const auto cache_no_ext = std::filesystem::absolute(
 					std::filesystem::path(compiled_dir) / stem, ec).string();
 
-				std::error_code cec;
-				bool needs_compile = !std::filesystem::exists(cache_path, cec);
-				if (!needs_compile)
+				if (!ensure_acts_tools())
 				{
-					const auto src_time = std::filesystem::last_write_time(entry, cec);
-					const auto cache_time = std::filesystem::last_write_time(cache_path, cec);
-					needs_compile = !cec && src_time > cache_time;
+					printf("gsc: skipping %s.gsc (acts tools unavailable)\n", stem.data());
+					continue;
 				}
 
-				if (needs_compile)
+				std::string acts_output;
+				const auto asset_name = "custom_scripts/" + stem + ".gsc";
+				const auto exit_code = run_acts_compile(source_abs, cache_no_ext, asset_name, acts_output);
+
+				// echo acts output, filtering noise banners
+				for (const auto& line : utils::string::split(acts_output, '\n'))
 				{
-					if (!ensure_acts_tools())
-					{
-						printf("gsc: skipping %s.gsc (acts tools unavailable)\n", stem.data());
-						continue;
-					}
+					if (line.empty()) continue;
+					if (line.find("Atian tools") != std::string::npos) continue;
+					if (line.find("Can't use updater") != std::string::npos) continue;
+					printf("acts: %s\n", line.data());
+				}
 
-					std::string acts_output;
-					const auto asset_name = "custom_scripts/" + stem + ".gsc";
-					const auto exit_code = run_acts_compile(source_abs, cache_no_ext, asset_name, acts_output);
-
-					// echo acts output, filtering noise banners
-					for (const auto& line : utils::string::split(acts_output, '\n'))
-					{
-						if (line.empty()) continue;
-						if (line.find("Atian tools") != std::string::npos) continue;
-						if (line.find("Can't use updater") != std::string::npos) continue;
-						printf("acts: %s\n", line.data());
-					}
-
-					const bool have_cache = std::filesystem::exists(cache_path, cec);
-					if (exit_code != 0 || !have_cache)
-					{
-						printf("gsc: compile FAILED for %s.gsc\n", stem.data());
-						if (have_cache)
-						{
-							printf("gsc: using last good compile for %s.gsc\n", stem.data());
-						}
-						else
-						{
-							continue;
-						}
-					}
+				std::error_code cec;
+				if (exit_code != 0 || !std::filesystem::exists(cache_path, cec))
+				{
+					printf("gsc: compile FAILED for %s.gsc\n", stem.data());
+					continue;
 				}
 
 				std::string data;
