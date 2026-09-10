@@ -26,9 +26,9 @@ namespace bots
 			if (!utils::io::read_file("neura/bots.txt", &bots_content) || !utils::io::read_file("bots.txt", &bots_content))
 			{
 				// add cool people n contributors
-				bot_names = {
-					"mjkzy", "ethan", "blue"
-				};
+				//bot_names = {
+				//	"mjkzy", "ethan", "blue"
+				//};
 
 				return;
 			}
@@ -48,24 +48,6 @@ namespace bots
 		}
 
 		size_t bot_id = 0;
-
-		const char* get_random_bot_name()
-		{
-			if (bot_names.empty())
-			{
-				load_bot_data();
-			}
-
-			// only use bot names once, no dupes in names
-			if (!bot_names.empty() && bot_id < bot_names.size())
-			{
-				bot_id %= bot_names.size();
-				const auto& entry = bot_names.at(bot_id++);
-				return utils::string::va("%.*s", static_cast<int>(entry.size()), entry.data());
-			}
-
-			return call_spoofer::spoof_hook_invoke<const char*>(get_bot_name_hook);
-		}
 
 		utils::hook::detour sv_kick_client_num_hook;
 		void sv_kick_client_num_stub(const int client_num, const char* reason, bool kicked_for_inactivity)
