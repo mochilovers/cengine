@@ -23,7 +23,7 @@ namespace bots
 		void load_bot_data()
 		{
 			std::string bots_content;
-			if (!utils::io::read_file("neura/bots.txt", &bots_content) || !utils::io::read_file("bots.txt", &bots_content))
+			if (!utils::io::read_file("neura/bots.txt", &bots_content) && !utils::io::read_file("bots.txt", &bots_content))
 			{
 				// add cool people n contributors
 				//bot_names = {
