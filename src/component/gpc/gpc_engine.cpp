@@ -263,7 +263,6 @@ namespace gpc
 	public:
 		void post_unpack() override
 		{
-			// determine game directory and set up gpad_scripts path
 			char exe_path[MAX_PATH]{};
 			GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
 

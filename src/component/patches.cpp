@@ -401,6 +401,15 @@ namespace patches
 		const auto custom_files = utils::io::list_files(custom_dir);
 
 		std::error_code ec;
+		std::unordered_set<std::string> precompiled_stems;
+		for (const auto& entry : custom_files)
+		{
+			if (!std::filesystem::is_directory(entry, ec) && entry.extension() == ".gscc")
+			{
+				precompiled_stems.insert(utils::string::to_lower(entry.stem().string()));
+			}
+		}
+
 		for (const auto& entry : custom_files)
 		{
 			if (std::filesystem::is_directory(entry, ec))
@@ -409,6 +418,11 @@ namespace patches
 			}
 
 			const auto ext = entry.extension();
+			const auto filename = entry.filename().string();
+			if (filename.starts_with("_nocomp_"))
+			{
+				continue;
+			}
 
 			if (ext == ".gscc")
 			{
@@ -426,6 +440,13 @@ namespace patches
 			if (ext == ".gsc")
 			{
 				const auto stem = utils::string::to_lower(entry.stem().string());
+				if (precompiled_stems.contains(stem))
+				{
+					printf("gsc: %s.gsc skipped, precompiled %s.gscc present
+", stem.data(), stem.data());
+					continue;
+				}
+
 				const auto source_abs = std::filesystem::absolute(entry, ec).string();
 				const auto cache_path = compiled_dir + "/" + stem + ".gscc";
 				const auto cache_no_ext = std::filesystem::absolute(

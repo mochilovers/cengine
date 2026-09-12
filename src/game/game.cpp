@@ -44,7 +44,7 @@ namespace game
 		value.string = utils::memory::duplicate_string(str); // not sure if needed lmao
 
 		auto hash = game::iw9::hash_dvar(name);
-		return game::Dvar_RegisterVariant_IW9(hash, 10, flags, &value, &domain, desc);
+		return game::Dvar_RegisterVariant_IW9(hash, DVAR_TYPE_STRING, flags, &value, &domain, desc);
 	}
 
 	dvar_t_IW9* Dvar_RegisterBool(const char* name, bool val, DvarFlags flags, const char* desc)
@@ -57,7 +57,7 @@ namespace game
 		value.enabled = val; // not sure if needed lmao
 
 		auto hash = game::iw9::hash_dvar(name);
-		return game::Dvar_RegisterVariant_IW9(hash, 0, flags, &value, &domain, desc);
+		return game::Dvar_RegisterVariant_IW9(hash, DVAR_TYPE_BOOL, flags, &value, &domain, desc);
 	}
 
 	dvar_t_IW9* Dvar_RegisterInt(const char* name, int val, int min, int max, DvarFlags flags, const char* desc)
@@ -70,7 +70,7 @@ namespace game
 		value.integer = val;
 
 		auto hash = game::iw9::hash_dvar(name);
-		return game::Dvar_RegisterVariant_IW9(hash, 5, flags, &value, &domain, desc);
+		return game::Dvar_RegisterVariant_IW9(hash, DVAR_TYPE_INT, flags, &value, &domain, desc);
 	}
 
 	void Dvar_SetBool_Internal(game::dvar_t* dvar, bool value)

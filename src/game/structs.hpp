@@ -41,6 +41,13 @@ namespace game
 		DvarValue codeValue;
 	};
 
+	enum DvarType : std::uint8_t
+	{
+		DVAR_TYPE_BOOL = 0x0,
+		DVAR_TYPE_INT = 0x5,
+		DVAR_TYPE_STRING = 0xA,
+	};
+
 	enum DvarFlags : std::uint32_t
 	{
 		DVAR_NOFLAG = 0,

@@ -1,15 +1,10 @@
 #include <std_include.hpp>
-/*
 #include "loader/component_loader.hpp"
 
-#include "command.hpp"
-//#include "discord.hpp"
 #include "scheduler.hpp"
-
 #include "game/game.hpp"
 
 #include <utils/string.hpp>
-#include <utils/cryptography.hpp>
 
 #include <discord_rpc.h>
 
@@ -17,204 +12,352 @@ namespace discord
 {
 	namespace
 	{
-		struct discord_presence_state_t
-		{
-			int start_timestamp;
-			int party_size;
-			int party_max;
-		};
+		constexpr auto application_id = "1497337188277551337";
+		constexpr auto logo_image_key = "neura_image";
+		constexpr auto logo_image_text = "neura";
 
-		struct discord_presence_strings_t
+		struct presence_strings
 		{
 			std::string state;
 			std::string details;
-			std::string small_image_key;
-			std::string small_image_text;
 			std::string large_image_key;
 			std::string large_image_text;
+			std::string small_image_key;
+			std::string small_image_text;
 			std::string party_id;
-			std::string join_secret;
 		};
 
-		DiscordRichPresence discord_presence{};
-		discord_presence_strings_t discord_strings;
+		DiscordRichPresence presence{};
+		presence_strings strings;
+		std::int64_t match_start_timestamp = 0;
 
-		void update_discord_frontend()
+		const std::unordered_map<std::string, std::string> map_display_names =
 		{
-			discord_presence.details = game::G_GAME_MODE_STRINGS_FORMATTED[game::Com_GameMode_GetActiveGameMode()];
-			if (game::Com_GameMode_GetActiveGameMode() == game::GAME_MODE_NONE)
+			{"mp_jup_afghan_v2", "Afghan"},
+			{"mp_jup_bigmap", "Urzikstan"},
+			{"mp_jup_bigmap_wz2", "Urzikstan"},
+			{"mp_jup_derail", "Derail"},
+			{"mp_jup_estate", "Estate"},
+			{"mp_jup_farm_18", "Farm 18"},
+			{"mp_jup_favela", "Favela"},
+			{"mp_jup_favela_alt", "Favela"},
+			{"mp_jup_grandprix_pm_2", "Crown Raceway"},
+			{"mp_jup_gw_fallout", "Confront Zakhaev"},
+			{"mp_jup_gw_fallout_wz", "Popov Power"},
+			{"mp_jup_highrise", "Highrise"},
+			{"mp_jup_highrise_xmas", "Highrise (Holiday)"},
+			{"mp_jup_home_01", "Home"},
+			{"mp_jup_home_01_alt_toon", "Home (Toon)"},
+			{"mp_jup_invasion", "Invasion"},
+			{"mp_jup_karachi", "Karachi"},
+			{"mp_jup_launchfacility", "Operation Spearhead"},
+			{"mp_jup_quarry", "Quarry"},
+			{"mp_jup_quarry_alt", "Quarry"},
+			{"mp_jup_resort_gw", "Test Site"},
+			{"mp_jup_resort_gw_wz", "Levin Resort"},
+			{"mp_jup_rundown", "Rundown"},
+			{"mp_jup_rust", "Rust"},
+			{"mp_jup_rust_alt", "Rust"},
+			{"mp_jup_rust_alt_toon", "Rust (Toon)"},
+			{"mp_jup_scrapyard", "Scrapyard"},
+			{"mp_jup_scrapyard_alt_v2", "Scrapyard"},
+			{"mp_jup_shipment_alt", "Shipment"},
+			{"mp_jup_shipment_alt_2", "Shipment"},
+			{"mp_jup_shipment_alt_3", "Shipment"},
+			{"mp_jup_shipment_alt_4", "Shipment"},
+			{"mp_jup_shipment_alt_5", "Shipment"},
+			{"mp_jup_shipment_alt_toon", "Shipment (Toon)"},
+			{"mp_jup_shipment_iw9", "Shipment (MWII)"},
+			{"mp_jup_shipment_xmas", "Shipment (Holiday)"},
+			{"mp_jup_shoothouse2", "Shoot House"},
+			{"mp_jup_skidrow", "Skidrow"},
+			{"mp_jup_skidrow_alt", "Skidrow"},
+			{"mp_jup_slaughterhouse", "Meat"},
+			{"mp_jup_slaughterhouse_oct", "Meat (Halloween)"},
+			{"mp_jup_st_c_gw", "Exfil Dr. Jansen"},
+			{"mp_jup_st_c_gw_wz", "Orlov Military Base"},
+			{"mp_jup_subbase", "Sub Base"},
+			{"mp_jup_swap_meet", "Mercado Las Almas"},
+			{"mp_jup_terminal", "Terminal"},
+			{"mp_jup_terminal_alt", "Terminal"},
+			{"mp_jup_trainingfacility", "Training Facility"},
+			{"mp_jup_underpass", "Underpass"},
+			{"mp_jup_urca", "Rio"},
+			{"mp_jup_wasteland", "Wasteland"},
+		};
+
+		const std::unordered_map<std::string, std::string> gametype_display_names =
+		{
+			{"war", "Team Deathmatch"},
+			{"dom", "Domination"},
+			{"sd", "Search & Destroy"},
+			{"hp", "Hardpoint"},
+			{"koth", "Hardpoint"},
+			{"conf", "Kill Confirmed"},
+			{"ctf", "Capture the Flag"},
+			{"dm", "Free-for-All"},
+			{"gun", "Gun Game"},
+			{"infect", "Infected"},
+			{"grnd", "Ground War"},
+			{"arm", "Ground War"},
+			{"cyber", "Cyber Attack"},
+			{"hq", "Headquarters"},
+			{"control", "Control"},
+			{"escort", "Escort"},
+			{"tdef", "Team Defender"},
+			{"grind", "Grind"},
+			{"sr", "Search & Rescue"},
+			{"jugg", "Juggernaut"},
+			{"prop", "Prop Hunt"},
+			{"vortex", "Vortex"},
+			{"oic", "One in the Chamber"},
+			{"arena", "Arena"},
+			{"br", "Battle Royale"},
+			{"plnd", "Plunder"},
+			{"dmz", "DMZ"},
+		};
+
+		std::string title_case(const std::string& text)
+		{
+			std::string out;
+			for (const auto& word : utils::string::split(text, '_'))
 			{
-				discord_presence.details = game::G_GAME_MODE_STRINGS_FORMATTED[game::GAME_MODE_MP];
+				if (word.empty())
+				{
+					continue;
+				}
+
+				if (!out.empty())
+				{
+					out += ' ';
+				}
+
+				out += static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
+				out += word.substr(1);
 			}
 
-			discord_presence.startTimestamp = 0;
-
-			discord_presence.state = "Main Menu";
-			discord_presence.largeImageKey = "neura_image";
-			//}
-
-			Discord_UpdatePresence(&discord_presence);
+			return out;
 		}
 
-		void update_discord_ingame()
+		std::string map_display_name(const std::string& mapname)
 		{
-			static const game::dvar_t* mapname_dvar = nullptr;
-			static const game::dvar_t* gametype_dvar = nullptr;
-			static const game::dvar_t* max_clients_dvar = nullptr;
-
-			if (!mapname_dvar) mapname_dvar = game::Dvar_FindVar("ui_mapname");
-			if (!gametype_dvar) gametype_dvar = game::Dvar_FindVar("ui_gametype");
-			if (!max_clients_dvar) max_clients_dvar = game::Dvar_FindVar("ui_maxclients");
-
-			static std::string mapname_str = "mp_frontend";
-			const char* mapname = mapname_str.c_str();
-
-			if (mapname_dvar && strcmp(mapname, mapname_dvar->current.string) != 0)
+			if (const auto it = map_display_names.find(mapname); it != map_display_names.end())
 			{
-				mapname_str = utils::string::copy(mapname_dvar->current.string, std::strlen(mapname_dvar->current.string));
-				mapname = mapname_str.c_str();
+				return it->second;
 			}
 
-			discord_strings.large_image_key = mapname;
-
-			const auto mode = game::Com_GameMode_GetActiveGameMode();
-
-			if (mode == game::GAME_MODE_CP || mode == game::GAME_MODE_MP)
+			auto stripped = mapname;
+			for (const auto* prefix : {"mp_jup_", "mp_"})
 			{
-				const auto* gametype_ui = game::UI_GetGameTypeDisplayName(gametype_dvar != nullptr ? gametype_dvar->current.string : "");
-				const auto* mapname_ui = game::UI_GetMapDisplayName(mapname);
-
-				discord_strings.details = std::format("{} on {}", gametype_ui, mapname_ui);
-
-				discord_presence.partySize = *reinterpret_cast<int*>(0x14434FEF0); // probably numClients from snapshot
-
-				if (game::SV_Loaded() && !game::Com_FrontEnd_IsInFrontEnd())
+				if (utils::string::starts_with(stripped, prefix))
 				{
-					discord_strings.state = "Private Match";
-					discord_presence.partyMax = (max_clients_dvar ? max_clients_dvar->current.integer : 12);
-					discord_presence.partyPrivacy = DISCORD_PARTY_PRIVATE;
-				}
-				else
-				{
-					auto* server_connection_state = party::get_server_connection_state();
-
-					discord_strings.state = utils::string::strip(server_connection_state->hostname);
-
-					const auto server_ip_port = std::format("{}.{}.{}.{}:{}",
-						static_cast<int>(server_connection_state->host.ip[0]),
-						static_cast<int>(server_connection_state->host.ip[1]),
-						static_cast<int>(server_connection_state->host.ip[2]),
-						static_cast<int>(server_connection_state->host.ip[3]),
-						static_cast<int>(ntohs(server_connection_state->host.port))
-					);
-
-					discord_strings.party_id = utils::cryptography::sha1::compute(server_ip_port, true).substr(0, 8);
-					discord_presence.partyMax = server_connection_state->max_clients;
-					discord_presence.partyPrivacy = DISCORD_PARTY_PUBLIC;
-					discord_strings.join_secret = server_ip_port;
-				}
-
-				auto server_discord_info = party::get_server_discord_info();
-				if (server_discord_info.has_value())
-				{
-					discord_strings.small_image_key = server_discord_info->image;
-					discord_strings.small_image_text = server_discord_info->image_text;
+					stripped = stripped.substr(std::strlen(prefix));
+					break;
 				}
 			}
-			else if (mode == game::GAME_MODE_SP)
-			{
-				discord_strings.details = mapname;
-			}
 
-			if (discord_presence.startTimestamp == 0)
-			{
-				discord_presence.startTimestamp = std::chrono::duration_cast<std::chrono::seconds>(
-					std::chrono::system_clock::now().time_since_epoch()).count();
-			}
-
-			discord_presence.state = discord_strings.state.data();
-			discord_presence.details = discord_strings.details.data();
-			discord_presence.smallImageKey = discord_strings.small_image_key.data();
-			discord_presence.smallImageText = discord_strings.small_image_text.data();
-			discord_presence.largeImageKey = discord_strings.large_image_key.data();
-			discord_presence.largeImageText = discord_strings.large_image_text.data();
-			discord_presence.partyId = discord_strings.party_id.data();
-			discord_presence.joinSecret = discord_strings.join_secret.data();
-
-			Discord_UpdatePresence(&discord_presence);
+			return title_case(stripped);
 		}
 
-		void update_discord()
+		std::string gametype_display_name(const std::string& gametype)
 		{
-			const auto saved_time = discord_presence.startTimestamp;
-			discord_presence = {};
-			discord_presence.startTimestamp = saved_time;
-
-			if (game::Com_FrontEnd_IsInFrontEnd())
+			if (const auto it = gametype_display_names.find(gametype); it != gametype_display_names.end())
 			{
-				update_discord_frontend();
+				return it->second;
+			}
+
+			return utils::string::to_upper(gametype);
+		}
+
+		game::dvar_t_IW9* find_dvar(const std::uint64_t hash)
+		{
+			return reinterpret_cast<game::dvar_t_IW9*>(game::Dvar_FindVarByName_IW9(hash));
+		}
+
+		std::string dvar_string(game::dvar_t_IW9* dvar)
+		{
+			if (!dvar || dvar->type != game::DVAR_TYPE_STRING)
+			{
+				return "";
+			}
+
+			return dvar->current.string ? dvar->current.string : "";
+		}
+
+		int dvar_int(game::dvar_t_IW9* dvar, const int fallback)
+		{
+			const auto* current = game::get_current(dvar);
+			return current ? current->integer : fallback;
+		}
+
+		struct session_dvars
+		{
+			game::dvar_t_IW9* mapname;
+			game::dvar_t_IW9* gametype;
+			game::dvar_t_IW9* max_clients;
+			game::dvar_t_IW9* sv_running;
+		};
+
+		session_dvars& dvars()
+		{
+			static session_dvars cached{};
+			if (!cached.mapname) cached.mapname = find_dvar(game::iw9::hash_dvar("ui_mapname"));
+			if (!cached.gametype) cached.gametype = find_dvar(game::iw9::hash_dvar("ui_gametype"));
+			if (!cached.max_clients) cached.max_clients = find_dvar(game::iw9::hash_dvar("ui_maxclients"));
+			if (!cached.sv_running) cached.sv_running = find_dvar(game::iw9::hash_dvar("sv_running"));
+			return cached;
+		}
+
+		int lobby_player_count()
+		{
+			if (!game::Party_GetActiveParty || !game::Party_CountMembersEvenIfInactive)
+			{
+				return 0;
+			}
+
+			return game::Party_CountMembersEvenIfInactive(game::Party_GetActiveParty(), game::PARTY_MEMBER_TYPE_PLAYER_ONLY);
+		}
+
+		std::int64_t now_seconds()
+		{
+			return std::chrono::duration_cast<std::chrono::seconds>(
+				std::chrono::system_clock::now().time_since_epoch()).count();
+		}
+
+		void set_party(const int players, const int max_players)
+		{
+			presence.partySize = players;
+			presence.partyMax = max_players;
+			presence.partyPrivacy = DISCORD_PARTY_PRIVATE;
+			strings.party_id = std::format("neura-{}", match_start_timestamp);
+		}
+
+		void update_frontend()
+		{
+			match_start_timestamp = 0;
+
+			strings.details = "Multiplayer";
+			strings.large_image_key = logo_image_key;
+			strings.large_image_text = logo_image_text;
+
+			const auto players = lobby_player_count();
+			if (players > 0)
+			{
+				strings.state = "In Lobby";
+				set_party(players, dvar_int(dvars().max_clients, 0));
 			}
 			else
 			{
-				update_discord_ingame();
+				strings.state = "Main Menu";
 			}
 		}
 
-		void ready(const DiscordUser* request)
+		void update_ingame()
 		{
-			DiscordRichPresence presence{};
+			if (match_start_timestamp == 0)
+			{
+				match_start_timestamp = now_seconds();
+			}
+
+			presence.startTimestamp = match_start_timestamp;
+
+			const auto mapname = dvar_string(dvars().mapname);
+			const auto gametype = dvar_string(dvars().gametype);
+
+			strings.details = std::format("{} on {}", gametype_display_name(gametype), map_display_name(mapname));
+			strings.state = game::dvar_is_enabled_safe(dvars().sv_running) ? "Hosting a Private Match" : "In a Private Match";
+			strings.large_image_key = mapname;
+			strings.large_image_text = map_display_name(mapname);
+			strings.small_image_key = logo_image_key;
+			strings.small_image_text = logo_image_text;
+
+			set_party(lobby_player_count(), dvar_int(dvars().max_clients, 0));
+		}
+
+		void update_presence()
+		{
+			if (!game::Com_FrontEnd_IsInFrontEnd || !game::Dvar_FindVarByName_IW9)
+			{
+				return;
+			}
+
+			presence = {};
+			strings = {};
+
+			if (game::Com_FrontEnd_IsInFrontEnd())
+			{
+				update_frontend();
+			}
+			else
+			{
+				update_ingame();
+			}
+
+			presence.state = strings.state.c_str();
+			presence.details = strings.details.c_str();
+			presence.largeImageKey = strings.large_image_key.c_str();
+			presence.largeImageText = strings.large_image_text.c_str();
+			presence.smallImageKey = strings.small_image_key.c_str();
+			presence.smallImageText = strings.small_image_text.c_str();
+			presence.partyId = strings.party_id.empty() ? nullptr : strings.party_id.c_str();
 			presence.instance = 1;
-			presence.state = "";
-			printf("Discord: Ready on %s (%s)\n", request->username, request->userId);
+
 			Discord_UpdatePresence(&presence);
+		}
+
+		void ready(const DiscordUser* user)
+		{
+			printf("[discord] ready as %s (%s)\n", user->username, user->userId);
 		}
 
 		void errored(const int error_code, const char* message)
 		{
-			printf("Discord: %s (%i)\n", message, error_code);
+			printf("[discord] %s (%i)\n", message, error_code);
 		}
 
-		void join_request(const DiscordUser* request)
+		void join_request(const DiscordUser* user)
 		{
-			Discord_Respond(request->userId, DISCORD_REPLY_IGNORE);
+			Discord_Respond(user->userId, DISCORD_REPLY_IGNORE);
 		}
 	}
 
 	class component final : public component_interface
 	{
 	public:
+		void find_signatures(memory::signature_store& batch) override
+		{
+			batch.add(SETUP_POINTER(game::Party_GetActiveParty),
+				"80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? 48 8D 05 ? ? ? ? C3 E9");
+			batch.add(SETUP_POINTER(game::Party_CountMembersEvenIfInactive),
+				"48 83 EC 38 45 33 C0 44 8B D2 44 89 44 24 40 44 38 81 ? ? ? ? 75 07 33 C0 48 83 C4 38 C3 4C 63 89");
+		}
+
 		void post_unpack() override
 		{
 			DiscordEventHandlers handlers{};
 			handlers.ready = ready;
 			handlers.errored = errored;
 			handlers.disconnected = errored;
-			handlers.spectateGame = nullptr;
-			handlers.joinGame = nullptr;;
 			handlers.joinRequest = join_request;
 
-			Discord_Initialize("1215500480873103400", &handlers, 1, nullptr);
+			Discord_Initialize(application_id, &handlers, 1, nullptr);
+			initialized_ = true;
 
 			scheduler::loop(Discord_RunCallbacks, scheduler::async, 500ms);
-			scheduler::loop(update_discord, scheduler::async, 5s);
-
-			initialized_ = true;
+			scheduler::loop(update_presence, scheduler::main, 5s);
 		}
 
 		void pre_destroy() override
 		{
-			if (!initialized_)
+			if (initialized_)
 			{
-				return;
+				Discord_Shutdown();
 			}
-
-			Discord_Shutdown();
 		}
 
 	private:
 		bool initialized_ = false;
 	};
 }
-*/
 
-//REGISTER_COMPONENT(discord::component)
+REGISTER_COMPONENT(discord::component)

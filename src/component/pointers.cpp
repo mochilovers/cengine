@@ -47,7 +47,7 @@ public:
 		batch.add(SETUP_POINTER(game::Scr_ExecThread), "48 83 EC ? 33 C0 45 8B C8");
 		batch.add(SETUP_POINTER(game::Scr_FreeThread), "E8 ? ? ? ? 48 8B 4F ? 48 63 81", GRAB_CALL);
 
-		batch.add(SETUP_POINTER(game::Dvar_FindVarByName_IW9), "E8 ? ? ? ? 48 8B CB 48 63 50", GRAB_CALL);
+		batch.add(SETUP_POINTER(game::Dvar_FindVarByName_IW9), "40 53 48 83 EC 20 48 8B D9 F0 FF 05 ? ? ? ? 8B 05 ? ? ? ? 85 C0 74 ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B CB 48 B8 ? ? ? ? ? ? ? ? 48 F7 E3");
 
 		batch.add(SETUP_POINTER(game::Dvar_RegisterBool_IW9), "E8 ? ? ? ? C5 FA 10 0D ? ? ? ? C5 FA 10 1D ? ? ? ? C5 F8 28 D1", GRAB_CALL);
 
