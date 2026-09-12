@@ -442,8 +442,7 @@ namespace patches
 				const auto stem = utils::string::to_lower(entry.stem().string());
 				if (precompiled_stems.contains(stem))
 				{
-					printf("gsc: %s.gsc skipped, precompiled %s.gscc present
-", stem.data(), stem.data());
+					printf("gsc: %s.gsc skipped, precompiled %s.gscc present", stem.data(), stem.data());
 					continue;
 				}
 
