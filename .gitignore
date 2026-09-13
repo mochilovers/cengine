@@ -5,3 +5,5 @@ build/
 docs/
 .gsclsp/
 gsclsp.config.json
+
+CLAUDE.md
