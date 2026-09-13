@@ -74,6 +74,10 @@ namespace game
 	WEAK void(*Scr_BeginLoadScripts_S4)() = nullptr; // blank on purpose
 	WEAK void(*Scr_EndLoadScripts)(game::scrContext_t* context) = nullptr;
 
+	// Party
+	WEAK PartyData* (*Party_GetActiveParty)() = nullptr;
+	WEAK int(*Party_CountMembersEvenIfInactive)(const PartyData* party, PartyMemberTypes type) = nullptr;
+
 	// NCS
 	WEAK bool(*NetConstStrings_GetIndexPlusOneFromName)(int type, const char* name, std::uint32_t* out_index) = nullptr;
 	WEAK bool(*NetConstStrings_GetNameFromIndexPlusOne)(int type, std::uint32_t index, const char** out_name) = nullptr;

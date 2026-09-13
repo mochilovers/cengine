@@ -207,6 +207,15 @@ namespace game
 	static_assert(sizeof(dvar_t_IW9) == 0x58);
 	//static_assert(offsetof(dvar_t_ship, current) == 16);
 
+	struct PartyData;
+
+	enum PartyMemberTypes : std::int32_t
+	{
+		PARTY_MEMBER_TYPE_ALL = 0x0,
+		PARTY_MEMBER_TYPE_PLAYER_ONLY = 0x1,
+		PARTY_MEMBER_TYPE_AI_ONLY = 0x2,
+	};
+
 	enum threadType
 	{
 		THREAD_CONTEXT_MAIN = 0x0,
