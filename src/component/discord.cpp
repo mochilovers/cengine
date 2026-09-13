@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 
+#include "bots.hpp"
 #include "scheduler.hpp"
 #include "game/game.hpp"
 
@@ -196,6 +197,7 @@ namespace discord
 			game::dvar_t_IW9* gametype;
 			game::dvar_t_IW9* max_clients;
 			game::dvar_t_IW9* sv_running;
+			game::dvar_t_IW9* cl_ingame;
 		};
 
 		session_dvars& dvars()
@@ -205,17 +207,51 @@ namespace discord
 			if (!cached.gametype) cached.gametype = find_dvar(game::iw9::hash_dvar("ui_gametype"));
 			if (!cached.max_clients) cached.max_clients = find_dvar(game::iw9::hash_dvar("ui_maxclients"));
 			if (!cached.sv_running) cached.sv_running = find_dvar(game::iw9::hash_dvar("sv_running"));
+			if (!cached.cl_ingame) cached.cl_ingame = find_dvar(game::iw9::hash_dvar("cl_ingame"));
 			return cached;
 		}
 
-		int lobby_player_count()
+		int party_count(const game::PartyMemberTypes type)
 		{
 			if (!game::Party_GetActiveParty || !game::Party_CountMembersEvenIfInactive)
 			{
 				return 0;
 			}
 
-			return game::Party_CountMembersEvenIfInactive(game::Party_GetActiveParty(), game::PARTY_MEMBER_TYPE_PLAYER_ONLY);
+			return game::Party_CountMembersEvenIfInactive(game::Party_GetActiveParty(), type);
+		}
+
+		struct occupancy
+		{
+			int humans;
+			int bots;
+
+			int total() const
+			{
+				return humans + bots;
+			}
+		};
+
+		occupancy lobby_occupancy()
+		{
+			return {party_count(game::PARTY_MEMBER_TYPE_PLAYER_ONLY), party_count(game::PARTY_MEMBER_TYPE_AI_ONLY)};
+		}
+
+		occupancy match_occupancy()
+		{
+			const auto humans = std::max(party_count(game::PARTY_MEMBER_TYPE_PLAYER_ONLY), 1);
+			const auto connected = bots::connected_client_count();
+			if (connected <= 0)
+			{
+				return lobby_occupancy();
+			}
+
+			return {std::min(humans, connected), std::max(connected - humans, 0)};
+		}
+
+		std::string occupancy_text(const occupancy& count)
+		{
+			return std::format("{}", count.humans + count.bots);
 		}
 
 		std::int64_t now_seconds()
@@ -236,24 +272,53 @@ namespace discord
 		{
 			match_start_timestamp = 0;
 
-			strings.details = "Multiplayer";
 			strings.large_image_key = logo_image_key;
 			strings.large_image_text = logo_image_text;
 
-			const auto players = lobby_player_count();
-			if (players > 0)
+			const auto count = lobby_occupancy();
+			if (count.humans <= 0)
 			{
-				strings.state = "In Lobby";
-				set_party(players, dvar_int(dvars().max_clients, 0));
-			}
-			else
-			{
+				strings.details = "Multiplayer";
 				strings.state = "Main Menu";
+				return;
+			}
+
+			const auto mapname = dvar_string(dvars().mapname);
+			const auto gametype = dvar_string(dvars().gametype);
+			strings.details = mapname.empty()
+				? "Private Match Lobby"
+				: std::format("Setting up {} on {}", gametype_display_name(gametype), map_display_name(mapname));
+			strings.state = std::format("In Lobby - {}", occupancy_text(count));
+			set_party(count.total(), dvar_int(dvars().max_clients, 0));
+		}
+
+		void update_loading(const std::string& mapname)
+		{
+			match_start_timestamp = 0;
+
+			strings.details = std::format("Loading {}", map_display_name(mapname));
+			strings.state = "Please wait";
+			strings.large_image_key = mapname;
+			strings.large_image_text = map_display_name(mapname);
+			strings.small_image_key = logo_image_key;
+			strings.small_image_text = logo_image_text;
+
+			const auto count = lobby_occupancy();
+			if (count.total() > 0)
+			{
+				set_party(count.total(), dvar_int(dvars().max_clients, 0));
 			}
 		}
 
 		void update_ingame()
 		{
+			const auto mapname = dvar_string(dvars().mapname);
+			if (dvars().cl_ingame && !game::dvar_is_enabled_safe(dvars().cl_ingame))
+			{
+				update_loading(mapname);
+				return;
+			}
+
 			if (match_start_timestamp == 0)
 			{
 				match_start_timestamp = now_seconds();
@@ -261,17 +326,18 @@ namespace discord
 
 			presence.startTimestamp = match_start_timestamp;
 
-			const auto mapname = dvar_string(dvars().mapname);
 			const auto gametype = dvar_string(dvars().gametype);
+			const auto count = match_occupancy();
 
 			strings.details = std::format("{} on {}", gametype_display_name(gametype), map_display_name(mapname));
-			strings.state = game::dvar_is_enabled_safe(dvars().sv_running) ? "Hosting a Private Match" : "In a Private Match";
+			strings.state = std::format("{} - {}", game::dvar_is_enabled_safe(dvars().sv_running) ? "Hosting" : "Playing",
+				occupancy_text(count));
 			strings.large_image_key = mapname;
 			strings.large_image_text = map_display_name(mapname);
 			strings.small_image_key = logo_image_key;
 			strings.small_image_text = logo_image_text;
 
-			set_party(lobby_player_count(), dvar_int(dvars().max_clients, 0));
+			set_party(count.total(), dvar_int(dvars().max_clients, 0));
 		}
 
 		void update_presence()
