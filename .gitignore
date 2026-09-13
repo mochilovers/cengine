@@ -2,3 +2,6 @@
 .vs
 .vscode
 build/
+docs/
+.gsclsp/
+gsclsp.config.json
