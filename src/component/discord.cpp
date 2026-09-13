@@ -249,11 +249,6 @@ namespace discord
 			return {std::min(humans, connected), std::max(connected - humans, 0)};
 		}
 
-		std::string occupancy_text(const occupancy& count)
-		{
-			return std::format("{}", count.humans + count.bots);
-		}
-
 		std::int64_t now_seconds()
 		{
 			return std::chrono::duration_cast<std::chrono::seconds>(
@@ -288,7 +283,7 @@ namespace discord
 			strings.details = mapname.empty()
 				? "Private Match Lobby"
 				: std::format("Setting up {} on {}", gametype_display_name(gametype), map_display_name(mapname));
-			strings.state = std::format("In Lobby - {}", occupancy_text(count));
+			strings.state = "In Lobby";
 			set_party(count.total(), dvar_int(dvars().max_clients, 0));
 		}
 
@@ -330,8 +325,7 @@ namespace discord
 			const auto count = match_occupancy();
 
 			strings.details = std::format("{} on {}", gametype_display_name(gametype), map_display_name(mapname));
-			strings.state = std::format("{} - {}", game::dvar_is_enabled_safe(dvars().sv_running) ? "Hosting" : "Playing",
-				occupancy_text(count));
+			strings.state = std::format("{}", game::dvar_is_enabled_safe(dvars().sv_running) ? "Hosting" : "Playing");
 			strings.large_image_key = mapname;
 			strings.large_image_text = map_display_name(mapname);
 			strings.small_image_key = logo_image_key;
