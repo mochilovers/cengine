@@ -6,6 +6,7 @@
 
 #include <utils/hook.hpp>
 
+#include <array>
 #include <unordered_map>
 
 namespace weapon_anim
@@ -30,6 +31,14 @@ namespace weapon_anim
 		void* cg_memcmp_site = nullptr;
 		int (*weapon_memcmp)(const void* a, const void* b, std::size_t size) = nullptr;
 		std::uint64_t (*DB_GetXAssetNameHash)(int type, const void* asset) = nullptr;
+		void* BG_MapWeaponAnimStateToAnimIndex = nullptr;
+		utils::hook::detour map_anim_state_hook;
+
+		// WeaponAnimNumber (ps->weapAnim, what "play anim" drives) -> weapAnimFiles_t slot, per weapon and state dependent
+		constexpr std::size_t anim_state_count = 0x100;
+		std::mutex anim_states_mutex;
+		const void* anim_states_def = nullptr;
+		std::array<std::int32_t, anim_state_count> anim_state_slots{};
 
 		std::atomic<std::uint16_t> current_weapon_index = 0;
 		std::atomic<std::uint16_t> previous_weapon_index = 0;
@@ -83,6 +92,52 @@ namespace weapon_anim
 		std::uint8_t* current_weapon_def()
 		{
 			return weapon_def(current_weapon_index.load());
+		}
+
+		int map_anim_state_stub(void* weapon_map, void* ps, const int state, const bool previous_melee,
+			const std::uint16_t* weapon, const bool alternate, const int hand, void* handler)
+		{
+			const auto result = map_anim_state_hook.invoke<int>(weapon_map, ps, state, previous_melee, weapon,
+				alternate, hand, handler);
+
+			const auto index = weapon ? *weapon : std::uint16_t{0};
+			if (!index || index != current_weapon_index.load())
+			{
+				return result;
+			}
+
+			std::lock_guard lock(anim_states_mutex);
+			const auto* def = weapon_def(index);
+			if (def == anim_states_def)
+			{
+				return result;
+			}
+
+			for (std::size_t i = 0; i < anim_state_count; i++)
+			{
+				const auto slot = map_anim_state_hook.invoke<int>(weapon_map, ps, static_cast<int>(i), false, weapon,
+					alternate, hand, handler);
+				anim_state_slots[i] = slot >= 0 && static_cast<std::size_t>(slot) < anim_slot_count ? slot : -1;
+			}
+
+			anim_states_def = def;
+			return result;
+		}
+
+		int anim_state_slot(const int state)
+		{
+			if (state < 0 || static_cast<std::size_t>(state) >= anim_state_count)
+			{
+				return -1;
+			}
+
+			std::lock_guard lock(anim_states_mutex);
+			if (!anim_states_def || anim_states_def != current_weapon_def())
+			{
+				return -1;
+			}
+
+			return anim_state_slots[state];
 		}
 
 		void** package_anims(void* package)
@@ -263,6 +318,12 @@ namespace weapon_anim
 			gsc_builtins::push_int(context, set_slot(static_cast<std::size_t>(*dst), parts) ? 1 : 0);
 		}
 
+		void nengine_weapon_anim_slot(game::scrContext_t* context)
+		{
+			const auto state = gsc_builtins::get_param_int(context, 0);
+			gsc_builtins::push_int(context, state ? anim_state_slot(*state) : -1);
+		}
+
 		void nengine_weapon_anim_has(game::scrContext_t* context)
 		{
 			const auto slot = gsc_builtins::get_param_int(context, 0);
@@ -288,13 +349,16 @@ namespace weapon_anim
 			const auto slot = gsc_builtins::get_param_int(context, 0);
 			const auto arrays = current_anim_arrays();
 			if (!slot || *slot < 0 || static_cast<std::size_t>(*slot) >= anim_slot_count || arrays.empty() ||
-				!arrays[0][*slot] || !DB_GetXAssetNameHash)
+				!arrays[0][*slot])
 			{
 				gsc_builtins::push_string(context, "");
 				return;
 			}
 
-			push_hash(context, DB_GetXAssetNameHash(game::ASSET_TYPE_XANIM, arrays[0][*slot]));
+			const auto* parts = arrays[0][*slot];
+			push_hash(context, DB_GetXAssetNameHash
+				? DB_GetXAssetNameHash(game::ASSET_TYPE_XANIM, parts)
+				: *static_cast<const std::uint64_t*>(parts));
 		}
 
 		void nengine_weapon_anim_next(game::scrContext_t* context)
@@ -387,6 +451,11 @@ namespace weapon_anim
 			batch.add("weapon_anim::weapon_memcmp", reinterpret_cast<void**>(&weapon_memcmp),
 				"41 B8 50 00 00 00 48 8B CB C5 F8 77 E8 ? ? ? ? 85 C0 0F 94 C2 40 0F B6 C6",
 				SETUP_MOD(add(12).add(1).rip()));
+
+			batch.add("weapon_anim::BG_MapWeaponAnimStateToAnimIndex", &BG_MapWeaponAnimStateToAnimIndex,
+				"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 40 "
+				"0F B6 AC 24 98 00 00 00 48 8B DA 48 8B B4 24 90 00 00 00 45 0F B6 E1 8B BC 24 A0 00 00 00 "
+				"4C 8B F1 4D 63 F8");
 		}
 
 		void post_unpack() override
@@ -408,9 +477,15 @@ namespace weapon_anim
 				utils::hook::call(bg_memcmp_left_site, bg_memcmp_stub);
 			}
 
+			if (BG_MapWeaponAnimStateToAnimIndex)
+			{
+				map_anim_state_hook.create(BG_MapWeaponAnimStateToAnimIndex, map_anim_state_stub);
+			}
+
 			gsc_builtins::add_function("nengine_weapon_anim_set", nengine_weapon_anim_set);
 			gsc_builtins::add_function("nengine_weapon_anim_remap", nengine_weapon_anim_remap);
 			gsc_builtins::add_function("nengine_weapon_anim_copy", nengine_weapon_anim_copy);
+			gsc_builtins::add_function("nengine_weapon_anim_slot", nengine_weapon_anim_slot);
 			gsc_builtins::add_function("nengine_weapon_anim_has", nengine_weapon_anim_has);
 			gsc_builtins::add_function("nengine_weapon_anim_hash", nengine_weapon_anim_hash);
 			gsc_builtins::add_function("nengine_weapon_anim_next", nengine_weapon_anim_next);
