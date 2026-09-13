@@ -380,6 +380,89 @@ namespace patches
 		custom_region_cursor += size;
 	}
 
+	struct gsc_compile_job
+	{
+		std::string stem;
+		std::string source_abs;
+		std::string cache_path;
+		std::string cache_no_ext;
+		bool needs_compile = false;
+		int exit_code = 0;
+		std::string acts_output;
+	};
+
+	bool gscc_cache_is_stale(const std::filesystem::path& source, const std::filesystem::path& cache)
+	{
+		std::error_code ec;
+		if (!std::filesystem::exists(cache, ec))
+		{
+			return true;
+		}
+
+		const auto source_time = std::filesystem::last_write_time(source, ec);
+		const auto cache_time = std::filesystem::last_write_time(cache, ec);
+		return ec || source_time > cache_time;
+	}
+
+	void run_compile_jobs(std::vector<gsc_compile_job>& jobs)
+	{
+		std::vector<gsc_compile_job*> pending;
+		for (auto& job : jobs)
+		{
+			if (job.needs_compile)
+			{
+				pending.push_back(&job);
+			}
+		}
+
+		if (pending.empty())
+		{
+			return;
+		}
+
+		if (!ensure_acts_tools())
+		{
+			for (auto* job : pending)
+			{
+				printf("gsc: skipping %s.gsc (acts tools unavailable)\n", job->stem.data());
+				job->exit_code = -1;
+			}
+			return;
+		}
+
+		printf("gsc: compiling %zu script(s)\n", pending.size());
+
+		const auto worker_count = std::min<size_t>(pending.size(),
+			std::max<unsigned>(1, std::thread::hardware_concurrency()));
+
+		std::atomic<size_t> next_index = 0;
+		std::vector<std::thread> workers;
+		for (size_t i = 0; i < worker_count; ++i)
+		{
+			workers.emplace_back([&]
+			{
+				while (true)
+				{
+					const auto index = next_index.fetch_add(1);
+					if (index >= pending.size())
+					{
+						return;
+					}
+
+					auto* job = pending[index];
+					printf("gsc: compiling %s.gsc\n", job->stem.data());
+					job->exit_code = run_acts_compile(job->source_abs, job->cache_no_ext,
+						"custom_scripts/" + job->stem + ".gsc", job->acts_output);
+				}
+			});
+		}
+
+		for (auto& worker : workers)
+		{
+			worker.join();
+		}
+	}
+
 	void load_custom_gsc_scripts()
 	{
 		if (!ensure_custom_region())
@@ -395,7 +478,6 @@ namespace patches
 		}
 
 		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
-		utils::io::remove_directory(compiled_dir);
 		utils::io::create_directory(compiled_dir);
 
 		const auto custom_files = utils::io::list_files(custom_dir);
@@ -410,11 +492,12 @@ namespace patches
 			}
 		}
 
+		std::vector<gsc_compile_job> jobs;
 		for (const auto& entry : custom_files)
 		{
 			if (std::filesystem::is_directory(entry, ec))
 			{
-				continue; // skips the 'compiled' subdir too
+				continue;
 			}
 
 			const auto ext = entry.extension();
@@ -437,57 +520,55 @@ namespace patches
 				continue;
 			}
 
-			if (ext == ".gsc")
+			if (ext != ".gsc")
 			{
-				const auto stem = utils::string::to_lower(entry.stem().string());
-				if (precompiled_stems.contains(stem))
-				{
-					printf("gsc: %s.gsc skipped, precompiled %s.gscc present", stem.data(), stem.data());
-					continue;
-				}
-
-				const auto source_abs = std::filesystem::absolute(entry, ec).string();
-				const auto cache_path = compiled_dir + "/" + stem + ".gscc";
-				const auto cache_no_ext = std::filesystem::absolute(
-					std::filesystem::path(compiled_dir) / stem, ec).string();
-
-				if (!ensure_acts_tools())
-				{
-					printf("gsc: skipping %s.gsc (acts tools unavailable)\n", stem.data());
-					continue;
-				}
-
-				std::string acts_output;
-				const auto asset_name = "custom_scripts/" + stem + ".gsc";
-				const auto exit_code = run_acts_compile(source_abs, cache_no_ext, asset_name, acts_output);
-
-				// echo acts output, filtering noise banners
-				for (const auto& line : utils::string::split(acts_output, '\n'))
-				{
-					if (line.empty()) continue;
-					if (line.find("Atian tools") != std::string::npos) continue;
-					if (line.find("Can't use updater") != std::string::npos) continue;
-					printf("acts: %s\n", line.data());
-				}
-
-				std::error_code cec;
-				if (exit_code != 0 || !std::filesystem::exists(cache_path, cec))
-				{
-					printf("gsc: compile FAILED for %s.gsc\n", stem.data());
-					continue;
-				}
-
-				std::string data;
-				if (!utils::io::read_file(cache_path, &data))
-				{
-					printf("custom gsc '%s' failed to read compiled output, skipping\n", stem.data());
-					continue;
-				}
-
-				place_custom_gsc(std::move(data), stem);
 				continue;
 			}
 
+			const auto stem = utils::string::to_lower(entry.stem().string());
+			if (precompiled_stems.contains(stem))
+			{
+				printf("gsc: %s.gsc skipped, precompiled %s.gscc present\n", stem.data(), stem.data());
+				continue;
+			}
+
+			gsc_compile_job job;
+			job.stem = stem;
+			job.source_abs = std::filesystem::absolute(entry, ec).string();
+			job.cache_path = compiled_dir + "/" + stem + ".gscc";
+			job.cache_no_ext = std::filesystem::absolute(std::filesystem::path(compiled_dir) / stem, ec).string();
+			job.needs_compile = gscc_cache_is_stale(entry, job.cache_path);
+			jobs.push_back(std::move(job));
+		}
+
+		run_compile_jobs(jobs);
+
+		for (auto& job : jobs)
+		{
+			for (const auto& line : utils::string::split(job.acts_output, '\n'))
+			{
+				if (line.empty()) continue;
+				if (line.find("Atian tools") != std::string::npos) continue;
+				if (line.find("Can't use updater") != std::string::npos) continue;
+				printf("acts: %s\n", line.data());
+			}
+
+			std::error_code cec;
+			if (job.exit_code != 0 || !std::filesystem::exists(job.cache_path, cec))
+			{
+				printf("gsc: compile FAILED for %s.gsc\n", job.stem.data());
+				std::filesystem::remove(job.cache_path, cec);
+				continue;
+			}
+
+			std::string data;
+			if (!utils::io::read_file(job.cache_path, &data))
+			{
+				printf("custom gsc '%s' failed to read compiled output, skipping\n", job.stem.data());
+				continue;
+			}
+
+			place_custom_gsc(std::move(data), job.stem);
 		}
 	}
 
