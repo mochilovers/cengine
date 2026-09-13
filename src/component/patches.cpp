@@ -918,64 +918,66 @@ namespace patches
 		db_get_raw_buffer_hook.invoke<void>(rawfile, buf, size);
 	}
 
+	// hud text goes over the wire as a netconststring index, so each menu row hijacks
+	// an existing localized-string id and we serve the live text when the client reads it back
 	struct custom_text_slot
 	{
-		const char* prefix;       // "MP/NEURA_STR1_"
+		const char* prefix;
 		unsigned int id;
-		std::string value;        // the extracted custom text
-		std::string value_copy;   // kept alive for c_str() in the output hook
+		std::atomic<unsigned int> active{ 0 };
+		unsigned int next = 0;
+		char text[4][256] = {};
+
+		void write(const char* value)
+		{
+			next = (next + 1) & 3;
+			strncpy_s(text[next], value, _TRUNCATE);
+			active.store(next, std::memory_order_release);
+		}
+
+		const char* read()
+		{
+			return text[active.load(std::memory_order_acquire)];
+		}
 	};
 
-	static std::array<custom_text_slot, 18> custom_text_slots = { {
-		{ "MP/NEURA_TITLE_",	790, "", ""},
-		{ "MP/NEURA_INFO_",		791, "", ""},
-		{ "MP/NEURA_ADDITIONAL_",	792, "", ""},
-		{ "MP/NEURA_INDEX_",	839, "", ""},
-		{ "MP/NEURA_STR1_",	787, "", ""},
-		{ "MP/NEURA_STR2_",	794, "", ""},
-		{ "MP/NEURA_STR3_",	795, "", ""},
-		{ "MP/NEURA_STR4_",	796, "", ""},
-		{ "MP/NEURA_STR5_",	797, "", ""},
-		{ "MP/NEURA_STR6_",	830, "", ""},
-		{ "MP/NEURA_STR7_",	831, "", ""},
-		{ "MP/NEURA_STR8_",	832, "", ""},
-		{ "MP/NEURA_STR9_",	833, "", ""},
-		{ "MP/NEURA_STR10_",	834, "", ""},
-		{ "MP/NEURA_STR11_",	835, "", ""},
-		{ "MP/NEURA_STR12_",	836, "", ""},
-		{ "MP/NEURA_STR13_",	837, "", ""},
-		{ "MP/NEURA_STR14_",	838, "", ""}
-	} };
+	static custom_text_slot custom_text_slots[] = {
+		{ "MP/NEURA_TITLE_",	790 },
+		{ "MP/NEURA_INFO_",		791 },
+		{ "MP/NEURA_ADDITIONAL_",	792 },
+		{ "MP/NEURA_INDEX_",	839 },
+		{ "MP/NEURA_STR1_",	787 },
+		{ "MP/NEURA_STR2_",	794 },
+		{ "MP/NEURA_STR3_",	795 },
+		{ "MP/NEURA_STR4_",	796 },
+		{ "MP/NEURA_STR5_",	797 },
+		{ "MP/NEURA_STR6_",	830 },
+		{ "MP/NEURA_STR7_",	831 },
+		{ "MP/NEURA_STR8_",	832 },
+		{ "MP/NEURA_STR9_",	833 },
+		{ "MP/NEURA_STR10_",	834 },
+		{ "MP/NEURA_STR11_",	835 },
+		{ "MP/NEURA_STR12_",	836 },
+		{ "MP/NEURA_STR13_",	837 },
+		{ "MP/NEURA_STR14_",	838 },
+		{ "MP/NEURA_STR15_",	840 },
+		{ "MP/NEURA_STR16_",	841 },
+	};
 
 	utils::hook::detour NetConstStrings_GetIndexPlusOneFromName_hook;
 	bool NetConstStrings_GetIndexPlusOneFromName(int type, const char* string, unsigned int* outIndex)
 	{
-		bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
-		if (res)
-		{
-			/*
-			if (strstr(string, "MP/NEURA_"))
-			{
-				//printf("[neura-text] store-bypass: type=%d index=%u string='%s'\n", type, *outIndex, string);
-			}
-			return res;
-			*/
-		}
+		const bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
 
 		for (auto& slot : custom_text_slots)
 		{
-			if (strstr(string, slot.prefix))
-			{
-				size_t base_len = strlen(slot.prefix) + 1;
-				slot.value = std::string(string + base_len, strlen(string) - base_len);
-				*outIndex = slot.id;
-				return true;
-			}
-		}
+			const auto* found = strstr(string, slot.prefix);
+			if (!found)
+				continue;
 
-		if (strstr(string, "MP/NEURA_"))
-		{
-			//printf("[neura-text] NO SLOT MATCHED for our own string: '%s'\n", string);
+			slot.write(found + strlen(slot.prefix));
+			*outIndex = slot.id;
+			return true;
 		}
 
 		return res;
@@ -984,24 +986,17 @@ namespace patches
 	utils::hook::detour NetConstStrings_GetNameFromIndexPlusOne_hook;
 	bool NetConstStrings_GetNameFromIndexPlusOne(int type, const unsigned int index, const char** outName)
 	{
-		bool res = NetConstStrings_GetNameFromIndexPlusOne_hook.invoke<bool>(type, index, outName);
+		const bool res = NetConstStrings_GetNameFromIndexPlusOne_hook.invoke<bool>(type, index, outName);
+		if (!res || type != 7)
+			return res;
 
-		if (res && (type == 7))
+		for (auto& slot : custom_text_slots)
 		{
-			for (auto& slot : custom_text_slots)
+			if (index == slot.id)
 			{
-				if (index == slot.id)
-				{
-					slot.value_copy = slot.value;
-					*outName = slot.value_copy.c_str();
-					//printf("[neura-text] read: type=%d index=%u value='%s'\n", type, index, slot.value.c_str());
-					break;
-				}
+				*outName = slot.read();
+				break;
 			}
-		}
-		else if (index >= 780 && index <= 845)
-		{
-			//printf("[neura-text] read-bypass: type=%d index=%u res=%d\n", type, index, res);
 		}
 
 		return res;
@@ -1035,8 +1030,9 @@ namespace patches
 					return a1;
 				}
 
-				// convert it to hash, and then store in cache
-				auto hash = game::iw9::hash_dvar(dvar_name_raw);
+				auto hash = dvar_name_raw.starts_with("hash_")
+					? std::strtoull(dvar_name_raw.c_str() + 5, nullptr, 16)
+					: game::iw9::hash_dvar(dvar_name_raw);
 				printf("caching dvar -> hash for \"%s\" (%llx)\n", dvar_name_raw.data(), hash);
 				cached_names.insert_or_assign(dvar_name_raw, hash);
 
@@ -1239,8 +1235,8 @@ namespace patches
 			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
 			// fix settext
-			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName); // return our hardcoded ID we override
-			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne); // return custom name for index
+			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName);
+			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
 
 			scheduler::once([]
 			{
