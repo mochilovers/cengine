@@ -1,7 +1,10 @@
 #include <std_include.hpp>
 #include "game.hpp"
 
+#pragma warning(push)
+#pragma warning(disable: 4244)
 #include <xxhash32.h>
+#pragma warning(pop)
 
 #include <format>
 #include <fstream>
