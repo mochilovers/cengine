@@ -297,9 +297,9 @@ namespace utils::hook
 		this->clear();
 		this->place_ = place;
 
-		if (MH_CreateHook(this->place_, target, &this->original_) != MH_OK)
+		if (const auto status = MH_CreateHook(this->place_, target, &this->original_); status != MH_OK)
 		{
-			throw std::runtime_error(string::va("Unable to create hook at location: %p", this->place_));
+			throw std::runtime_error(string::va("Unable to create hook at location: %p (%s)", this->place_, MH_StatusToString(status)));
 		}
 
 		this->enable();
