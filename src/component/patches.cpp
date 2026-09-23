@@ -827,7 +827,11 @@ namespace patches
 
 		asset_port::reload_assets();
 
-		// load the scripts
+		if (!game::Com_FrontEnd_IsEnteringOrIsInFrontend || game::Com_FrontEnd_IsEnteringOrIsInFrontend())
+		{
+			return link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
+		}
+
 		load_custom_gsc_scripts();
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);

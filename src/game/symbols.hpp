@@ -24,6 +24,7 @@ namespace game
 	// Com
 	WEAK void(*Com_Error)(int code, const char* fmt, ...) = nullptr;
 	WEAK bool(*Com_FrontEnd_IsInFrontEnd)() = nullptr;
+	WEAK bool(*Com_FrontEnd_IsEnteringOrIsInFrontend)() = nullptr;
 
 	WEAK void(*Com_CleanName)(const char* in, char* out, int outSize) = nullptr;
 

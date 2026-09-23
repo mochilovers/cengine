@@ -41,6 +41,7 @@ public:
 		batch.add(SETUP_POINTER(game::NetConstStrings_GetNameFromIndexPlusOne), "B9 0C 00 00 00 E8 ? ? ? ?? 84 C0 74 ? 48 ? ? ? ? B2", SETUP_MOD(add(6).rip()));
 
 		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsInFrontEnd), "E8 ? ? ? ? 84 C0 44 8B FF 41 0F ? ? 41 83 ? 03", GRAB_CALL);
+		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsEnteringOrIsInFrontend), "E8 ? ? ? ? 84 C0 74 ? 81 3D ? ? ? ? 00 58 02 00", GRAB_CALL);
 
 		batch.add(SETUP_POINTER(game::ScriptContext_Server), "48 83 EC ? E8 ? ? ? ? 48 8B F0 48 8D ? ? ? ? ? 33 ? ? 8B", SETUP_MOD(add(5).rip()));
 
