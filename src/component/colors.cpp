@@ -110,17 +110,16 @@ namespace colors
 			return string;
 		}
 
-		utils::hook::detour ColorIndex_hook;
-		__int64 color_index_stub(char a1)
+		utils::hook::detour color_index_hook;
+		std::int64_t color_index_stub(char a1)
 		{
 			if (rainbow_color_override_addr)
 			{
-				// set the ^: value to rainbow here - this check is inside RB_LookupColor, which is inlined on replay..?
 				const auto rgb = hsv_to_rgb({ static_cast<uint8_t>((game::Sys_Milliseconds() / 30) % 256), 255, 255 });
 				*reinterpret_cast<DWORD*>(rainbow_color_override_addr) = 0xFF000000u | rgb;
 			}
 
-			return call_spoofer::spoof_hook_invoke<__int64>(ColorIndex_hook, a1);
+			return call_spoofer::spoof_hook_invoke<std::int64_t>(color_index_hook, a1);
 		}
 	}
 
@@ -143,21 +142,11 @@ namespace colors
 			// allows colored name in-game
 			utils::hook::jump(game::Com_CleanName, com_clean_name_stub, true);
 
-			// don't apply colors to overhead names
-			//utils::hook::call(0x1406843FE, get_client_name_stub);
-
 			// patch I_CleanStr
 			utils::hook::jump(game::I_CleanStr, i_clean_str_stub, true);
-			
-			// make color index higher for more colors
-			//utils::hook::jump(0x140CFA6F0, color_index, true);
-			//utils::hook::set<uint8_t>(0x140E4F64B, MAX_COLOR_INDEX);
 
 			// force new colors
-			ColorIndex_hook.create(game::ColorIndex, color_index_stub);
-
-			// prevent name mismatch check
-			//utils::hook::set<uint8_t>(0x140805C10, 0xC3);
+			color_index_hook.create(game::ColorIndex, color_index_stub);
 
 			// add colors
 			add(0, 0, 0);		// ^0 black (original)

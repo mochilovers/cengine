@@ -109,6 +109,7 @@ namespace utils::hook
 	void copy_string(size_t place, const char* str);
 
 	bool is_relatively_far(const void* pointer, const void* data, int offset = 5);
+	void* get_memory_near(const void* address, size_t size);
 
 	void call(void* pointer, void* data);
 	void call(size_t pointer, void* data);

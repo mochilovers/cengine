@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+/*
 #include "loader/component_loader.hpp"
 #include "command.hpp"
 
@@ -136,3 +137,4 @@ namespace keybinds
 }
 
 //REGISTER_COMPONENT(keybinds::component)
+*/

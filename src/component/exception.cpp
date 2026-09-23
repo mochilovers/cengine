@@ -14,8 +14,6 @@
 
 #include <DbgHelp.h>
 
-//#include <version.hpp>
-
 namespace exception
 {
 	namespace
@@ -147,7 +145,7 @@ namespace exception
 		}
 
 		// RtlCaptureStackBackTrace walks the filter's own frames, not the faulting ones,
-		// so the unwind has to start from the exception context record.
+
 		std::string get_callstack_summary(const LPEXCEPTION_POINTERS exceptioninfo, int trace_depth = 32)
 		{
 			std::string callstack_scroll("callstack:\r\n{\r\n");
@@ -188,7 +186,7 @@ namespace exception
 		}
 
 		// the VM keeps no unwindable frames, so an injected script that faults leaves nothing in
-		// the native callstack - its bytecode addresses only survive as raw stack words.
+
 		std::string get_script_frames(const LPEXCEPTION_POINTERS exceptioninfo)
 		{
 			std::string scroll("custom script addresses:\r\n{\r\n");
@@ -264,20 +262,12 @@ namespace exception
 					exceptioninfo->ExceptionRecord->ExceptionInformation[1]));
 			}
 
-			// after the access violation block
-			//line("\r\n");
-			//line("Hook Context:");
-			//line(utils::string::va("  DB_ConvertOffsetToAlias_REAL caller: 0x%llX", db_convert_real_ctx.last_ret_addr));
-			//line(utils::string::va("  DB_ConvertOffsetToAlias caller: 0x%llX", db_convert_ctx.last_ret_addr));
-			//line(utils::string::va("  Load_Stream caller: 0x%llX (streamStart: %llu, size: %llu)",
-		//		load_stream_ctx.last_ret_addr, load_stream_ctx.last_stream_start, load_stream_ctx.last_stream_size));
-
 			line("\r\n");
 			line(get_callstack_summary(exceptioninfo));
 			line(get_script_frames(exceptioninfo));
 			line(get_memory_registers(exceptioninfo));
 
-			return info; //
+			return info;
 		}
 
 		void write_minidump(const LPEXCEPTION_POINTERS exceptioninfo)
@@ -302,14 +292,6 @@ namespace exception
 				return EXCEPTION_CONTINUE_EXECUTION;
 			}
 
-			/*
-			if (info->ExceptionRecord->ExceptionCode == 0x1338) // idk what this is but quak told me to do it
-			{
-				game::Com_Error(game::errorParm_t::ERR_DROP, "info->ExceptionRecord->ExceptionCode == 0x1338\n");
-				return EXCEPTION_CONTINUE_EXECUTION; // should never reach here? maybe?
-			}
-			*/
-
 			write_minidump(info);
 
 			exception_data.code = info->ExceptionRecord->ExceptionCode;
@@ -321,7 +303,6 @@ namespace exception
 
 		void WINAPI set_unhandled_exception_filter_stub(LPTOP_LEVEL_EXCEPTION_FILTER)
 		{
-			// Don't register anything here...
 		}
 	}
 

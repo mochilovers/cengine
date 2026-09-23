@@ -44,6 +44,10 @@ namespace game
 	enum DvarType : std::uint8_t
 	{
 		DVAR_TYPE_BOOL = 0x0,
+		DVAR_TYPE_FLOAT = 0x1,
+		DVAR_TYPE_FLOAT_2 = 0x2,
+		DVAR_TYPE_FLOAT_3 = 0x3,
+		DVAR_TYPE_FLOAT_4 = 0x4,
 		DVAR_TYPE_INT = 0x5,
 		DVAR_TYPE_STRING = 0xA,
 	};

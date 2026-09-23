@@ -5,15 +5,13 @@
 namespace game
 {
 	WEAK dvar_t* (*Dvar_FindVarByName)(const char* dvarName) = nullptr;
-	WEAK dvar_t* (*Dvar_FindVarByName_IW9)(unsigned __int64 dvarHash) = nullptr;
+	WEAK dvar_t_IW9* (*Dvar_FindVarByName_IW9)(unsigned __int64 dvarHash) = nullptr;
 
 	WEAK dvar_t* (*Dvar_RegisterBool_)(const char* dvarName, bool value, DvarFlags flags, const char* desc) = nullptr;
-	WEAK dvar_t* (*Dvar_RegisterBool_IW9)(std::uint64_t dvarName, bool value, DvarFlags flags, const char* desc) = nullptr;
+	WEAK dvar_t_IW9* (*Dvar_RegisterBool_IW9)(std::uint64_t dvarName, bool value, DvarFlags flags, const char* desc) = nullptr;
 
 	WEAK void (*CG_UpdateViewWeaponAnim)(unsigned int localClientNum) = nullptr;
 	WEAK bool (*BG_PlayerDualWieldingWeapon)(const void *weaponMap, const playerState_s *ps, const Weapon *r_weapon) = nullptr;
-
-	WEAK void(*Cbuf_AddText)(int localClientNum, const char* text) = nullptr;
 
 	WEAK __int64(*ColorIndex)(unsigned __int8 c) = nullptr;
 
@@ -29,6 +27,10 @@ namespace game
 	WEAK void(*Com_CleanName)(const char* in, char* out, int outSize) = nullptr;
 
 	WEAK void(*Cmd_AddCommandInternal)(const char* cmdName, void(), cmd_function_s* allocedCmd) = nullptr;
+	WEAK cmd_function_s** s_cmd_functions = nullptr;
+	WEAK void(*GScr_EndLobby)(scrContext_t* context) = nullptr;
+	WEAK std::int32_t* GScr_EndLobby_cbuf_text_strlen = nullptr;
+	WEAK std::int32_t* GScr_EndLobby_cbuf_text_memcpy = nullptr;
 
 	WEAK char* (*Core_strcpy_va)(char* out, char* fmt, ...) = nullptr;
 
@@ -39,7 +41,7 @@ namespace game
 	WEAK dvar_t_IW9* (*Dvar_RegisterVariant_IW9)(std::uint64_t checksum, std::uint8_t type, game::DvarFlags flags, game::DvarValue* value,
 		game::DvarLimits* domain, const char* description) = nullptr;
 	WEAK void (*Dvar_SetBool_Internal_IW8)(dvar_t* dvar, bool value) = nullptr;
-	WEAK void (*Dvar_SetBool_Internal_IW9)(dvar_t* dvar, bool value, int unk) = nullptr;
+	WEAK void (*Dvar_SetBool_Internal_IW9)(dvar_t_IW9* dvar, bool value, int unk) = nullptr;
 
 	// DB
 	WEAK void(*DB_AllocXZoneMemory)(std::uint64_t* block_size, const char* file_name, game::XZoneMemory* zone_mem, game::XBlock* archive_blocks) = nullptr;
@@ -130,6 +132,7 @@ namespace game
 	// SL
 	WEAK scr_string_t(*SL_GetString)(const char* str, unsigned int user) = nullptr;
 
+	WEAK void* (*LocalUserData_GetByController)(int controller) = nullptr;
 	WEAK void* (*SV_ClientMP_ConnectBot)(void* result, const char* name, const int headModelIndex, const int bodyModelIndex, __int64 lol) = nullptr;
 
 	WEAK void(*R_EndFrame)() = nullptr;
@@ -161,14 +164,7 @@ namespace game
 	WEAK symbol<unsigned int(scrContext_t* context, unsigned int id)> AllocThread{0x131C120};
 	WEAK symbol<ObjectVariableValue*(scrContext_t* context, unsigned int* id)> AllocVariable{0x0};
 
-	WEAK symbol<void(int localClientNum, int controllerIndex, const char* buffer, const bool isSuperUser)> Cbuf_ExecuteBufferInternal{ 0xB7C3C0 };
-	//WEAK symbol<void(int localClientNum, int controllerIndex, const char* text)> Cmd_ExecuteSingleCommand{ 0xB7D040 };
-
 	//WEAK symbol<void(const char* cmdName)> Cmd_RemoveCommand{ 0xB7D630 };
-
-	WEAK symbol<void(const char* text_in)> Cmd_TokenizeString{ 0x1298590 };
-
-	//WEAK symbol<void()> Cmd_EndTokenizeString{ 0xB7CC90 };
 
 	WEAK symbol<int()> SV_Cmd_Argc{0x1298AF0};
 	WEAK symbol<const char*(int index)> SV_Cmd_Argv{0x1298B10};
@@ -217,9 +213,6 @@ namespace game
 	WEAK symbol<const char*(int type)> Scr_GetNameForType{0x13210A0};
 	WEAK symbol<void(scrContext_t* context, unsigned int id, scr_string_t stringValue,
 		unsigned int paramcount)> Scr_NotifyId{0x1325E20};
-
-	WEAK symbol<void(const char* string)> SV_Cmd_TokenizeString{ 0x1298BD0 };
-	WEAK symbol<void()> SV_Cmd_EndTokenizedString{ 0x1298B90 };
 
 	WEAK symbol<void(GameModeType gamemode, bool wasGameRunning)> Com_GameMode_SetDesiredGameMode{0x10C88F0};
 	WEAK symbol<GameModeType()> Com_GameMode_GetActiveGameMode{0x10C86E0};

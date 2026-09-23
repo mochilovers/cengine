@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+/*
 #include "loader/component_loader.hpp"
 #include "game/game.hpp"
 
@@ -12,7 +13,6 @@ namespace input
 	{
 		game::dvar_t_IW9* mixed_input_dvar = nullptr;
 
-		// read by the CreateCmd trampolines, refreshed from the dvar once per frame
 		volatile std::uint8_t mixed_input_active = 0;
 		volatile std::uint8_t stick_look_pending = 0;
 		float stick_look[2] = {};
@@ -199,3 +199,4 @@ namespace input
 }
 
 //REGISTER_COMPONENT(input::component)
+*/

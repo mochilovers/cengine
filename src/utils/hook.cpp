@@ -133,29 +133,6 @@ namespace utils::hook
 			size_t offset_{};
 		};
 
-		void* get_memory_near(const void* address, const size_t size)
-		{
-			static concurrency::container<std::vector<memory>> memory_container{};
-
-			return memory_container.access<void*>([&](std::vector<memory>& memories)
-			{
-				for (auto& memory : memories)
-				{
-					if (!is_relatively_far(address, memory.get_ptr()))
-					{
-						const auto buffer = memory.allocate(size);
-						if (buffer)
-						{
-							return buffer;
-						}
-					}
-				}
-
-				memories.emplace_back(address);
-				return memories.back().allocate(size);
-			});
-		}
-
 		void* initialize_min_hook()
 		{
 			static class min_hook_init
@@ -176,6 +153,29 @@ namespace utils::hook
 			} min_hook_init;
 			return &min_hook_init;
 		}
+	}
+
+	void* get_memory_near(const void* address, const size_t size)
+	{
+		static concurrency::container<std::vector<memory>> memory_container{};
+
+		return memory_container.access<void*>([&](std::vector<memory>& memories)
+		{
+			for (auto& memory : memories)
+			{
+				if (!is_relatively_far(address, memory.get_ptr()))
+				{
+					const auto buffer = memory.allocate(size);
+					if (buffer)
+					{
+						return buffer;
+					}
+				}
+			}
+
+			memories.emplace_back(address);
+			return memories.back().allocate(size);
+		});
 	}
 
 	void assembler::pushad64()

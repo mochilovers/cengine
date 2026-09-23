@@ -62,10 +62,6 @@ namespace weapon
 			reinterpret_cast<std::uint8_t*>(pm->ps) + ps_weapEquippedData_offset + (index * weap_equipped_data_stride));
 	}
 
-	/*
-		ok now actual code :D
-	*/
-
 	constexpr std::uint64_t weapon_swap_states = 0x1E7F9F;
 
 	bool is_weapon_swap_state(int weaponState)
@@ -203,7 +199,7 @@ namespace weapon
 		call_spoofer::spoof_hook_invoke<void>(CG_UpdateViewWeaponAnim_hook, localClientNum);
 	}
 
-	void* nop_target_1 = nullptr; // was base + 0x11440A5, NOP 3 bytes
+	void* nop_target_1 = nullptr;
 
 	class component final : public component_interface
 	{
@@ -212,7 +208,7 @@ namespace weapon
 		{
 			batch.add(SETUP_POINTER(game::PM_Weapon_sig),
 				"48 8B D5 48 8B CF E8 ? ? ? ? 48 8B 4F 08 4C 8B ?? 24",
-				SETUP_MOD(add(7).rip())); // IW8, S4, IW9
+				SETUP_MOD(add(7).rip()));
 
 			batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
 				"48 8B F9 E8 ? ? ? ? 84 C0 0F 85 ? ? 00 00 48 89 9C 24 ? ? 00 00 B9 50 00 00 00",
@@ -231,31 +227,26 @@ namespace weapon
 
 			batch.add(SETUP_POINTER(game::PM_Weapon_Idle_sig),
 				"7F 0A 33 D2 48 8B ? E8 ? ? ? ? 4C 8B",
-				SETUP_MOD(add(8).rip())); // IW8, S4, IW9 is all same
+				SETUP_MOD(add(8).rip()));
 
-			// B8 00 ? ? ? 85 ? B9 01 00 00 00 0F on all builds
 			batch.add(SETUP_POINTER(game::PM_GetWeaponFireButton_sig),
 				"E8 ? ? ? ? 8B C8 BE 00 00 00 80 83 E1 1F 8B", GRAB_CALL);
 
 			batch.add(SETUP_POINTER(game::BG_GetCurrentWeaponForPlayer_sig),
 				"48 8B 51 08 48 8B 89 ? ? 00 00 E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 85 C0 B9 18 00 00 00 BA 16 00 00 00 0F 44 CA",
-				SETUP_MOD(add(12).rip())); // ???
+				SETUP_MOD(add(12).rip()));
 
 			batch.add(SETUP_POINTER(game::BG_PlayerLastWeaponHand_sig),
 				"48 8B 8E ? ? 00 00 48 8B D7 E8 ? ? ? ? 4C",
-				SETUP_MOD(add(11).rip())); // ???
+				SETUP_MOD(add(11).rip()));
 
-			// prologue plus the argument shuffle alone is not unique on IW9 - it also matches an unrelated
-			// function that lands first, so the skydive/ladder/hang guard chain has to be part of the pattern
 			batch.add(SETUP_POINTER(game::BG_PlayerDualWieldingWeapon),
 				"48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 49 8B F8 48 8B CA 48 8B DA E8 ? ? ? ? "
 				"84 C0 75 ? 48 8B CB E8 ? ? ? ? 84 C0 74 ? 48 8B CB E8 ? ? ? ? 84 C0 74 ? 66 83 3F 00");
 
-			// nop targets that are both inside PM_Weapon_CheckForChangeWeapon
 			batch.add("nop_target_1", reinterpret_cast<void**>(&nop_target_1),
 				"?? ?? ?? 85 ?? 75 ?? 48 8B 4C 24 ?? 41 0F B6 ?? E8");
-		
-			// offsets
+
 			batch.add(SETUP_OFFSET(pmove_weapState_stride),
 				"49 63 C0 48 69 F8 ? ? ? ?",
 				SETUP_OFFSET_MOD(add(6).as<std::uint32_t&>()));
@@ -273,16 +264,9 @@ namespace weapon
 				"4D 8B ? 48 8B ? ? ? 00 00 ? 8B ? E8 ? ? ? ? 85 C0 78 ?? 48",
 				SETUP_OFFSET_MOD(add(6).as<std::uint32_t&>()));
 
-			// this seems to work for every game lol
 			batch.add(SETUP_OFFSET(pmove_weapState_offset),
 				"8B 89 ? ? 00 00 8B D1 44 8B 83 ? ? 00 00 0F",
 				SETUP_OFFSET_MOD(add(2).as<std::uint32_t&>()));
-
-			// ps_sprintState_offset: cmp [rbx+disp32], 0 — disp at byte 12
-			// 1.20: 0x31C, 1.38: 0x32C — single sig covers both
-			//batch.add(SETUP_OFFSET(ps_sprintState_offset),
-			//	"F6 ? 10 02 0F ? ? ? 00 00 ? BB ? ? 00 00 00 0F 85",
-			//	SETUP_OFFSET_MOD(add(12).as<std::uint32_t&>()));
 		}
 
 		void post_unpack() override
@@ -306,11 +290,9 @@ namespace weapon
 			if (game::PM_Weapon_ProcessHand_sig)
 				PM_Weapon_ProcessHand_hook.create(game::PM_Weapon_ProcessHand_sig, PM_Weapon_ProcessHand_stub);
 
-			// these 2 functions below are protected by Arxan :P
 			if (game::PM_BeginWeaponChange_sig)
 				PM_BeginWeaponChange_hook.create(game::PM_BeginWeaponChange_sig, PM_BeginWeaponChange_stub);
 
-			//
 			if (game::CG_UpdateViewWeaponAnim)
 				CG_UpdateViewWeaponAnim_hook.create(game::CG_UpdateViewWeaponAnim, CG_UpdateViewWeaponAnim_stub);
 		}

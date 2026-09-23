@@ -51,7 +51,7 @@ namespace patches
 		return game::Core_strcpy_va(a1, a2, a3, a4);
 	}
 
-	struct GscObj23 
+	struct GscObj23
 	{
 		uint8_t magic[8];
 		uint64_t name;
@@ -95,7 +95,6 @@ namespace patches
 		uint16_t num_address;
 		uint8_t param_count;
 		uint8_t flags;
-		// uint32_t addresses[num_address] follows, so the table stride is per entry
 	};
 	static_assert(sizeof(GscImport) == 24);
 
@@ -115,30 +114,30 @@ namespace patches
 
 	struct GscObjAsset
 	{
-		uint64_t name;      // script name hash
-		uint32_t len;       // gscobj buffer size
-		GscObj23* buffer;   // offset 0x10 - engine reads this pointer
+		uint64_t name;
+		uint32_t len;
+		GscObj23* buffer;
 	};
 	static_assert(offsetof(GscObjAsset, buffer) == 0x10);
 	static_assert(sizeof(GscObjAsset) == 24);
 
 	struct custom_gsc_script
 	{
-		std::string data; 
-		GscObjAsset* asset; 
+		std::string data;
+		GscObjAsset* asset;
 		std::string name;
 	};
-	static std::unordered_map<std::uint64_t, custom_gsc_script> custom_gsc_scripts; // key: name hash (63-bit masked)
+	static std::unordered_map<std::uint64_t, custom_gsc_script> custom_gsc_scripts;
 	static std::unordered_map<std::uint64_t, const GscObjAsset*> engine_gsc_scripts;
 
 	static utils::memory::allocator custom_gsc_allocator;
 
 	static uint8_t* custom_region_base = nullptr;
 	static uint8_t* custom_region_cursor = nullptr;
-	constexpr size_t custom_region_size = 0x400000; // 4MB
+	constexpr size_t custom_region_size = 0x400000;
 
-	static std::uint32_t* gsc_script_memory_pages = nullptr; // dword_F574FE0
-	static std::uint64_t* gsc_script_memory_base = nullptr;  // qword_F574FE8
+	static std::uint32_t* gsc_script_memory_pages = nullptr;
+	static std::uint64_t* gsc_script_memory_base = nullptr;
 
 	bool ensure_custom_region()
 	{
@@ -153,8 +152,8 @@ namespace patches
 			return false;
 		}
 
-		const auto base = *gsc_script_memory_base;   // qword_F574FE8
-		const auto pages = *gsc_script_memory_pages; // dword_F574FE0
+		const auto base = *gsc_script_memory_base;
+		const auto pages = *gsc_script_memory_pages;
 		if (base == 0 || pages == 0)
 		{
 			printf("gsc region: script memory not initialized (base=%p pages=%u)\n",
@@ -255,12 +254,9 @@ namespace patches
 			return true;
 		}
 
-		//printf("gsc: acts tools unavailable - place acts.exe + acts-common.dll in cicada\\tools "
-		//	"(https://github.com/ate47/atian-cod-tools)\n");
 		return false;
 	}
 
-	// run acts gscc synchronously, capture stdout+stderr, return exit code (or -1 on spawn failure)
 	int run_acts_compile(const std::string& source_abs, const std::string& out_abs_no_ext,
 		const std::string& asset_name, std::string& output)
 	{
@@ -295,7 +291,7 @@ namespace patches
 
 		PROCESS_INFORMATION proc_info{};
 
-		std::string cmd_mutable = cmd; // CreateProcessA needs a writable buffer
+		std::string cmd_mutable = cmd;
 		const BOOL spawned = CreateProcessA(nullptr, cmd_mutable.data(), nullptr, nullptr, TRUE,
 			CREATE_NO_WINDOW, nullptr, tools_dir.c_str(), &startup, &proc_info);
 
@@ -702,7 +698,7 @@ namespace patches
 	};
 
 	// mirrors ScrLinker::ObjResolveCalls - the engine throws its error text away and
-	// only reports DEV ERROR 12502, so we reproduce the resolve to name the culprit.
+
 	gsc_import_report verify_gsc_imports(const GscObjAsset& asset)
 	{
 		gsc_import_report report{};
@@ -735,7 +731,7 @@ namespace patches
 			if (is_builtin_import(kind))
 			{
 				// acts.exe emits unqualified method calls as builtin imports; a builtin can
-				// never share a name with one of our own exports, so this is a miscompile.
+
 				if (custom_gsc_export_names.contains(import.name))
 				{
 					printf("gsc: %llx: %llx compiled as engine builtin (kind %u) but is our own "
@@ -795,7 +791,6 @@ namespace patches
 			return asset_header;
 		}
 
-		// serve any custom script we placed in the committed script-memory region.
 		const auto masked = name & 0x7FFFFFFFFFFFFFFF;
 		const auto custom_itr = custom_gsc_scripts.find(masked);
 		if (custom_itr != custom_gsc_scripts.end())
@@ -823,7 +818,7 @@ namespace patches
 		custom_gsc_scripts.clear();
 		engine_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
-		custom_region_cursor = custom_region_base; // ok if both null
+		custom_region_cursor = custom_region_base;
 
 		asset_port::reload_assets();
 
@@ -836,7 +831,6 @@ namespace patches
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
 
-		// engine links nothing in the front end - skip there
 		const auto linked_count = *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(linker) + 24);
 		if (linked_count == 0)
 		{
@@ -845,12 +839,12 @@ namespace patches
 		}
 
 		// Pre-resolve every #using include of our custom scripts before force
-		// linking. Lobby/front-end script-load cycles run without the mp map
+
 		// fastfiles, so stock scripts our customs include (e.g. scripts/mp/
 		// hud_util) are absent there - force-linking would fail and retrigger
 		// the load cycle forever. Compiled gscc header: include count is a
 		// uint16 at +0x20, include table offset a uint32 at +0x50, table
-		// entries are uint64 name hashes.
+
 		auto deps_ok = true;
 		probing_gsc_includes = true;
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
@@ -923,7 +917,7 @@ namespace patches
 	}
 
 	// hud text goes over the wire as a netconststring index, so each menu row hijacks
-	// an existing localized-string id and we serve the live text when the client reads it back
+
 	struct custom_text_slot
 	{
 		const char* prefix;
@@ -1011,23 +1005,20 @@ namespace patches
 	utils::hook::detour Scr_PeekXHashDvar_hook;
 	uint64_t* Scr_PeekXHashDvar_stub(uint64_t* a1, __int64 scr_context, unsigned int index)
 	{
-		if (index < *(uint32_t*)(scr_context + 49812)) // 49732
+		if (index < *(uint32_t*)(scr_context + 49812))
 		{
-			auto v6 = *(uint64_t*)(scr_context + 49800) - 16LL * index; // gets the variable at the index (49720)
+			auto v6 = *(uint64_t*)(scr_context + 49800) - 16LL * index;
 			char variable_type = *(char*)(v6 + 8);
 
-			// 9 is dvar hash for IW9 (10 JUP, 11 JUP WZ MOBILE), the normal game logic
 			if (variable_type == 10)
 			{
 				*a1 = *(uint64_t*)v6;
 				return a1;
 			}
 
-			// CastString should be used, but we aren't doing lazy casting and expect only strings
 			if (variable_type == 2)
 			{
-				// get string value easily
-				auto dvar_name_raw = std::string(game::Scr_GetString((game::scrContext_t*)scr_context, 0)); // ok
+				auto dvar_name_raw = std::string(game::Scr_GetString((game::scrContext_t*)scr_context, 0));
 				if (cached_names.contains(dvar_name_raw))
 				{
 					*a1 = cached_names[dvar_name_raw];
@@ -1058,8 +1049,7 @@ namespace patches
 		{
 			count = min_agent_slots;
 			*reinterpret_cast<uint16_t*>(
-				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + 0x4B32) = count; // i think this is r ight hopefully for all JUP
-			//printf("[agents] maxagents floored to %u\n", count);
+				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + 0x4B32) = count;
 		}
 
 		return count;
@@ -1140,52 +1130,6 @@ namespace patches
 	public:
 		component()
 		{
-			/*
-			printf("patches::component\n");
-
-			const auto version_dll = GetModuleHandleA("version.dll");
-			if (!version_dll)
-				return;
-
-			const auto set_output_callback = reinterpret_cast<void(*)(void(*)(const char*))>(
-				GetProcAddress(version_dll, "set_output_callback"));
-
-			printf("montioring...\n");
-
-			if (set_output_callback)
-			{
-				set_output_callback([](const char* msg)
-				{
-					static bool done = false;
-					if (done)
-						return;
-
-					// skip past ANSI escape sequences to find the actual text
-					const char* p = msg;
-					std::string stripped;
-					while (*p)
-					{
-						if (*p == '\x1b')
-						{
-							while (*p && *p != 'm') p++;
-							if (*p) p++;
-						}
-						else
-						{
-							stripped += *p++;
-						}
-					}
-
-					if (strstr(stripped.c_str(), "Found") && strstr(stripped.c_str(), "out of"))
-					{
-						printf("bruh\n");
-						component_loader::find_signatures();
-					}
-
-					//if (identification::game::get_target_game().client_name == "iw9-mod"s && strstr(stripped.c_str(), "Created inline hooks for checksums"))
-				});
-			}
-			*/
 		}
 
 		void find_signatures(memory::signature_store& batch) override
@@ -1197,11 +1141,9 @@ namespace patches
 				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83",
 				GRAB_CALL);
 
-			// better for IW9 too
 			batch.add(SETUP_POINTER(game::G_MainMP_ShutdownGame),
 				"48 89 5C 24 10 48 89 6C 24 18 48 89 7C 24 20 41 56 48 83 EC ?? 0F ?? ?? B9 12 00 00 00");
-		
-			// Scr_LoadScript_JUP
+
 			batch.add(SETUP_POINTER(game::Scr_LoadScript_JUP),
 				"48 8B 56 30 41 B0 01 48 63 C7 48 8B CD 48 03 C0 48 8B 14 C2 E8",
 				SETUP_MOD(add(21).rip()));
@@ -1235,10 +1177,8 @@ namespace patches
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			// show iprintln messages in console
 			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
-			// fix settext
 			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName);
 			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
 
@@ -1247,28 +1187,22 @@ namespace patches
 				static auto version_str = identification::game::get_version(false);
 				static auto version_str_full = identification::game::get_version(true);
 
-				// create a simplified version dvar for script to read
 				game::Dvar_RegisterString("build_version", version_str.c_str(), game::DVAR_NOFLAG, "");
 				game::Dvar_RegisterString("build_version_full", version_str_full.c_str(), game::DVAR_NOFLAG, "");
-			
 			}, scheduler::main);
 
 			if (game::Scr_PeekXHashDvar)
 				Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
 
-			// load scripts with uncompressed stack
 			db_get_raw_buffer_hook.create(game::DB_GetRawBuffer, db_get_raw_buffer_stub_iw9);
 
-			// return custom or overrided scripts if found
 			db_find_x_asset_header_hook.create(game::DB_FindXAssetHeader_impl, db_find_x_asset_header_stub);
 
-			// reset custom GSC state at the start of every script load cycle
 			link_forced_includes_hook.create(game::Scr_LinkedForcedIncludes, link_forced_includes_stub);
 
-			// always allocate >=48 agent slots so AI can spawn on any map/gametype
-			sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
+			if (game::SV_AgentSetupAgentCount)
+				sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);
 
-			// hook the snapshot send to delay the client's render clock for lag emulation
 			if (game::SV_SnapshotMP_SendMessageToClient)
 				sv_snapshot_send_message_hook.create(game::SV_SnapshotMP_SendMessageToClient, sv_snapshot_send_message_stub);
 

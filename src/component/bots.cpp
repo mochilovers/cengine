@@ -23,11 +23,9 @@ namespace bots
 		bool bot_names_loaded = false;
 		std::vector<std::string> handed_out_names{};
 
-		// SV_BotGetRandomName core: writes a stringtable row into out and dedupes against connected clients
 		void* SV_BotGetRandomNameRange = nullptr;
 		utils::hook::detour SV_BotGetRandomNameRange_hook;
 
-		// Bot_ThinkRoundRobin client loop; all offsets below are read from its instructions at runtime
 		void* bot_name_dedupe_loop = nullptr;
 
 		struct
@@ -220,9 +218,7 @@ namespace bots
 				return out;
 			}
 
-			const auto name = SV_BotGetRandomNameRange_hook.invoke<const char*>(first_row, last_row, out, out_size);
-			printf("bots: name request rows %d-%d -> engine %s\n", first_row, last_row, name ? name : "(null)");
-			return name;
+			return SV_BotGetRandomNameRange_hook.invoke<const char*>(first_row, last_row, out, out_size);
 		}
 
 		utils::hook::detour SV_ClientMP_ConnectBot_hook;
@@ -249,10 +245,10 @@ namespace bots
 
 		void hide_bot_tag()
 		{
-			const auto dvar = reinterpret_cast<game::dvar_t_IW9*>(game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar("com_showBotTag")));
+			auto* dvar = game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar("com_showBotTag"));
 			if (dvar && dvar->current.enabled)
 			{
-				game::Dvar_SetBool_Internal_IW9(reinterpret_cast<game::dvar_t*>(dvar), false, 0);
+				game::Dvar_SetBool_Internal_IW9(dvar, false, 0);
 			}
 		}
 	}
@@ -279,7 +275,7 @@ namespace bots
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot), "E8 ? ? ? ? 48 8D 3D ? ? ? ? 48 8B 48 08 48 8B C1", 
+			batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot), "E8 ? ? ? ? 48 8D 3D ? ? ? ? 48 8B 48 08 48 8B C1",
 				GRAB_CALL);
 			batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
 				"4C 89 44 24 18 53 57 41 55 41 57 48 83 EC 48 45 8B E9 49 8B F8 8B DA 44 8B F9 85 C9 0F 88 ? ? ? ? 48 8B 0D");

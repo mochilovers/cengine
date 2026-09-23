@@ -34,22 +34,19 @@ namespace gsc_builtins
 		bool registered = false;
 		void* active_api = nullptr;
 
-		void nengine_func(game::scrContext_t* /*context*/)
-		{
-			printf("gsc-builtins: nengine_func() called\n");
-		}
-
-		void nengine_mr(game::scrContext_t* /*context*/)
+		void nengine_mr(game::scrContext_t*)
 		{
 			game::SV_CmdsMP_RequestMapRestart(1, 0);
 		}
 
-		void nengine_ping(game::scrContext_t* /*context*/, game::scr_entref_t entref)
+		/*
+		void nengine_ping(game::scrContext_t*, game::scr_entref_t entref)
 		{
 			printf("gsc-builtins: nengine_ping() called on ent %u:%u\n", entref.entnum, entref.classnum);
 		}
+		*/
 
-		void nengine_set_anim(game::scrContext_t* context, game::scr_entref_t /*entref*/)
+		void nengine_set_anim(game::scrContext_t* context, game::scr_entref_t)
 		{
 			const auto anim = get_param_int(context, 0);
 			if (!anim)
@@ -130,8 +127,6 @@ namespace gsc_builtins
 
 		void register_builtins(void* api)
 		{
-			// FindMethod's lazy sort only re-sorts the function region, so a runtime
-			// AddMethodCollection must be followed by Finalize or method lookup breaks
 			if (add_collections(api))
 			{
 				finalize_hook.invoke<void>(api);
@@ -330,9 +325,7 @@ namespace gsc_builtins
 				return;
 			}
 
-			add_function("nengine_func", nengine_func);
 			add_function("nengine_mr", nengine_mr);
-			add_method("nengine_ping", nengine_ping);
 			add_method("nengine_set_anim", nengine_set_anim);
 
 			find_function_hook.create(game::ScrAPI_FindFunction, find_function_stub);

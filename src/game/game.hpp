@@ -10,8 +10,6 @@ namespace game
 	DvarValue* get_current(dvar_t_IW9* dvar);
 	bool dvar_is_enabled_safe(dvar_t_IW9*);
 
-	void Dvar_SetBool_Internal(game::dvar_t* dvar, bool value);
-
 	int Cmd_Argc();
 	const char* Cmd_Argv(int argIndex);
 
@@ -24,7 +22,8 @@ namespace game
 	constexpr std::uint64_t IV_TYPE2_64 = 0x10000000233;
 	constexpr std::uint64_t SIGN_64 = 0x7FFFFFFFFFFFFFFF;
 
-	constexpr char validate_char(char c) {
+	constexpr char validate_char(char c) 
+	{
 		if (c >= 'A' && c <= 'Z') {
 			return 'a' + (c - 'A');
 		}
@@ -34,7 +33,8 @@ namespace game
 		return c;
 	}
 
-	constexpr std::uint64_t hash_64a(const std::string& str, std::uint64_t start = START_DEFAULT_64, std::uint64_t iv = IV_DEFAULT_64) {
+	constexpr std::uint64_t hash_64a(const std::string& str, std::uint64_t start = START_DEFAULT_64, std::uint64_t iv = IV_DEFAULT_64) 
+	{
 		std::uint64_t hash = start;
 		for (const char* data = str.data(); *data; data++) {
 			hash = (hash ^ validate_char(*data)) * iv;
@@ -42,12 +42,14 @@ namespace game
 		return hash;
 	}
 
-	constexpr std::uint64_t hash_64(const std::string& str, std::uint64_t start = START_DEFAULT_64, std::uint64_t iv = IV_DEFAULT_64) {
+	constexpr std::uint64_t hash_64(const std::string& str, std::uint64_t start = START_DEFAULT_64, std::uint64_t iv = IV_DEFAULT_64) 
+	{
 		return hash_64a(str, start, iv) & SIGN_64;
 	}
 
 	constexpr std::uint64_t IV = 0x10000000233ULL;
 
+	// unused
 	constexpr std::uint64_t hash_scr_dvar(const std::string& str) 
 	{
 		switch (str.at(0)) {
@@ -79,32 +81,13 @@ namespace game
 		}
 	}
 
+	// used since jup pretty much uses iw9 stuff from nengine
 	namespace iw9
 	{
 		constexpr std::uint64_t hash_dvar(const std::string& str)
 		{
-			switch (str.at(0)) {
-			case 'a': case 'A': return hash_64a(str, 0xE4A68FF7D4912FD2ULL, IV);
-			case 'b': case 'B': return hash_64a(str, 0x35EC9BBDCBCE1C0EULL, IV);
-			case 'c': case 'C': return hash_64a(str, 0x0DA27710BE4CE51AULL, IV);
-			case 'd': case 'D': return hash_64a(str, 0x7238A5E2001AEB8EULL, IV);
-			case 'f': case 'F': return hash_64a(str, 0xAF25952FD142C84EULL, IV);
-			case 'g': case 'G': return hash_64a(str, 0xDF9B64790A1B6DB2ULL, IV);
-			case 'h': case 'H': return hash_64a(str, 0xF74A6B45EC63764EULL, IV);
-			case 'l': case 'L': return hash_64a(str, 0xBFF2A0737EB2B2BEULL, IV);
-			case 'm': case 'M': return hash_64a(str, 0xFBE5EB20A0DF848AULL, IV);
-			case 'o': case 'O': return hash_64a(str, 0xE81A3159054FF1F2ULL, IV);
-			case 'p': case 'P': return hash_64a(str, 0xA3BF3E5BFC4CB65EULL, IV);
-			case 'r': case 'R': return hash_64a(str, 0x0251C962D8AB28AEULL, IV);
-			case 's': case 'S': return hash_64a(str, 0x8913204B4A9FE29AULL, IV);
-			case 'u': case 'U': return hash_64a(str, 0x5221A5281FDEAC5AULL, IV);
-			case 'w': case 'W': return hash_64a(str, 0x62C0087A686DCC32ULL, IV);
-			case 'x': case 'X': return hash_64a(str, 0x220FCCF375CE78EEULL, IV);
-			case 'y': case 'Y': return hash_64a(str, 0xD368BF96F49C16B2ULL, IV);
-			case 'z': case 'Z': return hash_64a(str, 0x3070CCD75C99C51EULL, IV);
-			default:
-				return 0;
-			}
+			const auto seed = hash_64a("q6n-+7=tyytg94_*", (0xD86A3B09566EBAACULL ^ validate_char(str.at(0))) * IV_TYPE2_64, IV_TYPE2_64);
+			return hash_64a(str.substr(1), seed, IV_TYPE2_64);
 		}
 
 		constexpr std::uint64_t hash_asset(const std::string& str) {

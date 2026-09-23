@@ -93,7 +93,6 @@ namespace scheduler
 
 		void execute(const pipeline type)
 		{
-			//assert(type >= 0 && type < pipeline::count);
 			pipelines[type].execute();
 		}
 
@@ -113,8 +112,6 @@ namespace scheduler
 	void schedule(const std::function<bool()>& callback, const pipeline type,
 	              const std::chrono::milliseconds delay)
 	{
-		//assert(type >= 0 && type < pipeline::count);
-
 		task task;
 		task.handler = callback;
 		task.interval = delay;

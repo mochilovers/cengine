@@ -3,7 +3,8 @@
 
 #include <utils/hook.hpp>
 
-namespace call_spoofer {
+namespace call_spoofer 
+{
 	inline void* spoof_trampoline{};
 	inline void* spoofer_stub{};
 

@@ -4,19 +4,14 @@ namespace scheduler
 {
 	enum pipeline
 	{
-		// Asynchronuous pipeline, disconnected from the game
 		async = 0,
 
-		// The game's rendering pipeline
 		renderer,
 
-		// The game's server thread
 		server,
 
-		// The game's main thread
 		main,
 
-		// LUI context
 		lui,
 
 		count,

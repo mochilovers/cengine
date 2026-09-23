@@ -13,7 +13,7 @@ namespace weapon_anim
 {
 	namespace
 	{
-		// WeaponAnimPackage::anims is a flat XAnimParts*[0x804]; the runtime anim arrays are a memcpy of it
+		// WeaponAnimPackage::anims is a flat XAnimParts*[0x804]
 		constexpr std::size_t anim_slot_count = 0x804;
 		constexpr std::size_t anim_package_anims_offset = 8;
 		constexpr std::size_t anim_override_stride = 48;
@@ -34,7 +34,7 @@ namespace weapon_anim
 		void* BG_MapWeaponAnimStateToAnimIndex = nullptr;
 		utils::hook::detour map_anim_state_hook;
 
-		// WeaponAnimNumber (ps->weapAnim, what "play anim" drives) -> weapAnimFiles_t slot, per weapon and state dependent
+		// WeaponAnimNumber (ps->weapAnim, what "play anim" drives) -> weapAnimFiles_t slot per weapon and state dependent
 		constexpr std::size_t anim_state_count = 0x100;
 		std::mutex anim_states_mutex;
 		const void* anim_states_def = nullptr;
@@ -461,26 +461,18 @@ namespace weapon_anim
 		void post_unpack() override
 		{
 			if (!bg_weaponDefs || !weapon_memcmp || !cg_memcmp_site)
-			{
 				return;
-			}
 
 			utils::hook::call(cg_memcmp_site, cg_memcmp_stub);
 
 			if (bg_memcmp_right_site)
-			{
 				utils::hook::call(bg_memcmp_right_site, bg_memcmp_stub);
-			}
 
 			if (bg_memcmp_left_site)
-			{
 				utils::hook::call(bg_memcmp_left_site, bg_memcmp_stub);
-			}
 
 			if (BG_MapWeaponAnimStateToAnimIndex)
-			{
 				map_anim_state_hook.create(BG_MapWeaponAnimStateToAnimIndex, map_anim_state_stub);
-			}
 
 			gsc_builtins::add_function("nengine_weapon_anim_set", nengine_weapon_anim_set);
 			gsc_builtins::add_function("nengine_weapon_anim_remap", nengine_weapon_anim_remap);

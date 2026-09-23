@@ -99,7 +99,6 @@ namespace identification::game
 			}
 		}
 
-		// no match found — print the actual checksum so it can be added to the database
 		char buf[64];
 		_snprintf_s(buf, _TRUNCATE, "[iden] unknown exe: xxh32=0x%08X nt_ts=0x%08X\n",
 			get_game_xxh32_checksum(), get_game_nt_timestamp());
