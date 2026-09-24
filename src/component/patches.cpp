@@ -4,7 +4,6 @@
 #include "patches.hpp"
 
 #include "scheduler.hpp"
-#include "asset_port.hpp"
 #include "gsc_builtins.hpp"
 
 #include "game/game.hpp"
@@ -730,8 +729,6 @@ namespace patches
 			const auto kind = static_cast<uint8_t>(import.flags & 0xF);
 			if (is_builtin_import(kind))
 			{
-				// acts.exe emits unqualified method calls as builtin imports; a builtin can
-
 				if (custom_gsc_export_names.contains(import.name))
 				{
 					printf("gsc: %llx: %llx compiled as engine builtin (kind %u) but is our own "
@@ -778,11 +775,6 @@ namespace patches
 	utils::hook::detour db_find_x_asset_header_hook;
 	game::RawFile_IW9* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
 	{
-		if (auto* ported = asset_port::find_asset(type, name))
-		{
-			return static_cast<game::RawFile_IW9*>(ported);
-		}
-
 		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(
 			type, name, a3, createDefault);
 
@@ -820,8 +812,6 @@ namespace patches
 		custom_gsc_allocator.clear();
 		custom_region_cursor = custom_region_base;
 
-		asset_port::reload_assets();
-
 		if (!game::Com_FrontEnd_IsEnteringOrIsInFrontend || game::Com_FrontEnd_IsEnteringOrIsInFrontend())
 		{
 			return link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
@@ -837,13 +827,6 @@ namespace patches
 			printf("gsc: engine linked 0 objects (front end?), skipping custom link\n");
 			return result;
 		}
-
-		// Pre-resolve every #using include of our custom scripts before force
-
-		// fastfiles, so stock scripts our customs include (e.g. scripts/mp/
-		// hud_util) are absent there - force-linking would fail and retrigger
-		// the load cycle forever. Compiled gscc header: include count is a
-		// uint16 at +0x20, include table offset a uint32 at +0x50, table
 
 		auto deps_ok = true;
 		probing_gsc_includes = true;
