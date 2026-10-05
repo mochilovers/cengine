@@ -2,11 +2,12 @@
 
 the DLL source code that is used with the [cicada GSC mod](https://github.com/g-rl/cicada). 
 
-this should support every JUP build like [how cengine does it](https://github.com/g-rl/cengine). JUP is pretty much one-to-one to IW9 and most of the same stuff from cengine works here.
+this should support every JUP build like [how neura's engine does it](https://github.com/g-rl/nengine). JUP is pretty much one-to-one to IW9.
 
 - **you must own a license to the game(s) in order to use cicada.**
 - cicada (neura)'s engine and GSC will *always* be **free** and **Open Source** for anyone
 - cicada is only usable offline and is not to be used as "cheats" or "hacks"
+- *cengine uses AI-assisted research for custom GSC loading, builtins, and weapDef xanim remapping*. if you do not like this, you can check out [nengine (neura's engine)](https://github.com/g-rl/nengine) which has **no** AI code in it and is 80% of what cengine is. 
 
 ## how to compile
 1. run `generate.bat`

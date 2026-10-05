@@ -23,6 +23,7 @@ namespace identification::game
 				{ { 1, 24, 0, 23098690 }, MP, BattleNet, Ship, 0x1FD3D6C2, XXH32 }, // 08/07/2025 07:20:09
 				{ { 1, 24, 0, 23098690 }, MP, MsStore,   Ship, 0x31E69F76, XXH32 }, // 15/12/2025 04:01:28
 				{ { 1, 24, 0, 27533459 }, MP, Steam,     Ship, 0x8F2FB0BC, XXH32 }, // purrplee build
+				{ { 1, 24, 0, 0 }, MP, Steam,     Ship, 0x0341387D, XXH32 }, // 01/09/2026 08:11:03
 
 				{ { 1, 04, 0, 19357164 }, SP, Steam,     Ship, 0x6D12ECE8, XXH32 }, // 08/08/2024 00:48:50
 				{ { 1, 04, 0, 23098619 }, SP, Steam,     Ship, 0xE66F1C14 }, 		// 08/07/2025 06:34:37
