@@ -13,11 +13,18 @@ namespace gsc_builtins
 {
 	namespace
 	{
-		constexpr std::uint32_t max_functions = 2000;
-		constexpr std::uint32_t max_methods = 3200;
+		constexpr std::uint32_t MAX_FUNCTIONS = 2000;
+		constexpr std::uint32_t MAX_METHODS = 3200;
 
 		constexpr std::uint32_t scr_stack_top_offset = 49800;
 		constexpr std::uint32_t scr_param_count_offset = 49812;
+
+		bool registered = false;
+		void* active_api = nullptr;
+
+		utils::hook::detour find_function_hook;
+		utils::hook::detour find_method_hook;
+		utils::hook::detour finalize_hook;
 
 		std::vector<game::BuiltinDef>& custom_functions()
 		{
@@ -31,20 +38,10 @@ namespace gsc_builtins
 			return methods;
 		}
 
-		bool registered = false;
-		void* active_api = nullptr;
-
 		void nengine_mr(game::scrContext_t*)
 		{
 			game::SV_CmdsMP_RequestMapRestart(1, 0);
 		}
-
-		/*
-		void nengine_ping(game::scrContext_t*, game::scr_entref_t entref)
-		{
-			printf("gsc-builtins: nengine_ping() called on ent %u:%u\n", entref.entnum, entref.classnum);
-		}
-		*/
 
 		void nengine_set_anim(game::scrContext_t* context, game::scr_entref_t)
 		{
@@ -66,10 +63,6 @@ namespace gsc_builtins
 		{
 			return reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(api) + 83204);
 		}
-
-		utils::hook::detour find_function_hook;
-		utils::hook::detour find_method_hook;
-		utils::hook::detour finalize_hook;
 
 		bool builtins_present(void* api)
 		{
@@ -104,8 +97,8 @@ namespace gsc_builtins
 				return false;
 			}
 
-			if (*function_count(api) + custom_functions().size() > max_functions ||
-				*method_count(api) + custom_methods().size() > max_methods)
+			if (*function_count(api) + custom_functions().size() > MAX_FUNCTIONS ||
+				*method_count(api) + custom_methods().size() > MAX_METHODS)
 			{
 				return false;
 			}
@@ -156,9 +149,7 @@ namespace gsc_builtins
 	std::uint16_t find_builtin(const std::uint64_t name, const bool method)
 	{
 		if (!active_api)
-		{
 			return 0;
-		}
 
 		register_builtins(active_api);
 
@@ -170,22 +161,14 @@ namespace gsc_builtins
 	void add_function(const std::string_view name, const function_t handler)
 	{
 		if (registered)
-		{
-			printf("gsc-builtins: '%.*s' added after link, ignored\n", static_cast<int>(name.size()), name.data());
 			return;
-		}
-
 		custom_functions().emplace_back(game::BuiltinDef{ hash_scr(name), reinterpret_cast<const void*>(handler), 0 });
 	}
 
 	void add_method(const std::string_view name, const method_t handler)
 	{
 		if (registered)
-		{
-			printf("gsc-builtins: '%.*s' added after link, ignored\n", static_cast<int>(name.size()), name.data());
 			return;
-		}
-
 		custom_methods().emplace_back(game::BuiltinDef{ hash_scr(name), reinterpret_cast<const void*>(handler), 0 });
 	}
 

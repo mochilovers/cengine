@@ -34,7 +34,7 @@ namespace weapon_anim
 		void* BG_MapWeaponAnimStateToAnimIndex = nullptr;
 		utils::hook::detour map_anim_state_hook;
 
-		// WeaponAnimNumber (ps->weapAnim, what "play anim" drives) -> weapAnimFiles_t slot per weapon and state dependent
+		// WeaponAnimNumber (ps->weapAnim) -> weapAnimFiles_t slot per weapon and state dependent
 		constexpr std::size_t anim_state_count = 0x100;
 		std::mutex anim_states_mutex;
 		const void* anim_states_def = nullptr;
@@ -283,7 +283,7 @@ namespace weapon_anim
 			gsc_builtins::push_int(context, set_slot(static_cast<std::size_t>(*dst), parts) ? 1 : 0);
 		}
 
-		// slot ids are global weapAnim indices, so the same slot means the same anim on every weapon
+		// slot ids are global weapAnim indices so the same slot means the same anim on every weapon
 		void nengine_weapon_anim_copy(game::scrContext_t* context)
 		{
 			const auto dst = gsc_builtins::get_param_int(context, 0);

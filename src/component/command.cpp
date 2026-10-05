@@ -164,7 +164,6 @@ namespace command
 			return game::Dvar_FindVarByName_IW9 ? game::Dvar_FindVarByName_IW9(hash) : nullptr;
 		}
 
-		// JUP inserts a type before STRING relative to IW8, so only the types below INT are assumed to keep their IW8 values
 		std::string format_dvar_value(const game::dvar_t_IW9* dvar)
 		{
 			const auto& value = dvar->current;
@@ -237,7 +236,6 @@ namespace command
 			}, scheduler::main);
 		}
 
-		// the engine hashes plain dvar names with a different seed than dvar registration, so only #x3 names resolve
 		std::string prepare_command(const std::string& command)
 		{
 			const auto tokens = tokenize(command);

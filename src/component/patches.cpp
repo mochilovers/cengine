@@ -165,7 +165,6 @@ namespace patches
 
 		if (!gsc_script_memory_base || !gsc_script_memory_pages)
 		{
-			printf("gsc region: script memory globals not resolved (sig scan failed)\n");
 			return false;
 		}
 
@@ -196,9 +195,6 @@ namespace patches
 		}
 
 		custom_region_cursor = custom_region_base;
-		printf("gsc region: base=%p size=0x%zx (script mem base=%p reserved=0x%llx)\n",
-			custom_region_base, custom_region_size,
-			reinterpret_cast<void*>(base), reserved);
 		return true;
 	}
 
@@ -211,17 +207,11 @@ namespace patches
 
 		auto* const res = FindResourceA(mod, MAKEINTRESOURCEA(id), reinterpret_cast<LPCSTR>(RT_RCDATA));
 		if (!res)
-		{
-			printf("gsc: embedded resource %d not found\n", id);
 			return false;
-		}
 
 		const auto res_size = SizeofResource(mod, res);
 		if (res_size == 0)
-		{
-			printf("gsc: embedded resource %d is empty\n", id);
 			return false;
-		}
 
 		std::error_code ec;
 		if (std::filesystem::exists(out_path, ec) &&
@@ -232,17 +222,11 @@ namespace patches
 
 		auto* const handle = LoadResource(mod, res);
 		if (!handle)
-		{
-			printf("gsc: failed to load embedded resource %d\n", id);
 			return false;
-		}
 
 		auto* const ptr = LockResource(handle);
 		if (!ptr)
-		{
-			printf("gsc: failed to lock embedded resource %d\n", id);
 			return false;
-		}
 
 		if (!utils::io::write_file(out_path, std::string(static_cast<const char*>(ptr), res_size)))
 		{
@@ -250,7 +234,7 @@ namespace patches
 			return false;
 		}
 
-		printf("gsc: extracted %s (%u bytes)\n", out_path.data(), res_size);
+		//printf("gsc: extracted %s (%u bytes)\n", out_path.data(), res_size);
 		return true;
 	}
 
@@ -258,9 +242,7 @@ namespace patches
 	{
 		static bool ok_once = false;
 		if (ok_once)
-		{
 			return true;
-		}
 
 		utils::io::create_directory("neura/tools");
 
@@ -296,7 +278,7 @@ namespace patches
 			printf("gsc: CreatePipe failed (%lu)\n", GetLastError());
 			return -1;
 		}
-		// parent's read end must not be inherited by the child
+
 		SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
 
 		STARTUPINFOA startup{};
@@ -320,7 +302,6 @@ namespace patches
 			return -1;
 		}
 
-		// parent doesn't write; close the write end so ReadFile sees EOF at child exit
 		CloseHandle(write_pipe);
 
 		char buf[4096];
@@ -334,7 +315,6 @@ namespace patches
 		int exit_code = -1;
 		if (WaitForSingleObject(proc_info.hProcess, 30000) == WAIT_TIMEOUT)
 		{
-			printf("gsc: acts compile timed out, terminating\n");
 			TerminateProcess(proc_info.hProcess, 1);
 			exit_code = -1;
 		}
@@ -357,8 +337,6 @@ namespace patches
 		if (data.size() < 0x60 ||
 			*reinterpret_cast<const uint64_t*>(data.data()) != gscc_magic)
 		{
-			printf("custom gsc '%s' is not a compiled jup gscc (bad magic), skipping\n",
-				display_name.data());
 			return;
 		}
 
@@ -437,9 +415,9 @@ namespace patches
 		{
 			for (auto* job : pending)
 			{
-				printf("gsc: skipping %s.gsc (acts tools unavailable)\n", job->stem.data());
 				job->exit_code = -1;
 			}
+
 			return;
 		}
 
@@ -714,8 +692,6 @@ namespace patches
 		uint32_t builtins;
 	};
 
-	// mirrors ScrLinker::ObjResolveCalls - the engine throws its error text away and
-
 	gsc_import_report verify_gsc_imports(const GscObjAsset& asset)
 	{
 		gsc_import_report report{};
@@ -731,7 +707,6 @@ namespace patches
 		{
 			if (entry < base || entry + sizeof(GscImport) > end)
 			{
-				printf("gsc: %llx import table overruns buffer at entry %u\n", asset.name, i);
 				++report.unresolved;
 				break;
 			}
@@ -749,9 +724,6 @@ namespace patches
 			{
 				if (custom_gsc_export_names.contains(import.name))
 				{
-					printf("gsc: %llx: %llx compiled as engine builtin (kind %u) but is our own "
-						"function - qualify the call with its namespace\n",
-						asset.name, import.name, kind);
 					++report.unresolved;
 					continue;
 				}
@@ -759,8 +731,6 @@ namespace patches
 				if (gsc_builtins::builtins_ready() &&
 					!gsc_builtins::find_builtin(import.name, kind == 9 || kind == 0xB))
 				{
-					printf("gsc: %llx: builtin %llx (kind %u, params=%u) is not registered\n",
-						asset.name, import.name, kind, import.param_count);
 					++report.unresolved;
 					continue;
 				}
@@ -774,8 +744,6 @@ namespace patches
 				continue;
 			}
 
-			printf("gsc: unresolved %llx: %llx::%llx params=%u kind=%u flags=%02x\n",
-				asset.name, import.name, import.name_space, import.param_count, kind, import.flags);
 			++report.unresolved;
 		}
 
@@ -855,12 +823,8 @@ namespace patches
 		load_custom_gsc_scripts();
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
-
 		if (linker->entry_count == 0)
-		{
-			printf("gsc: engine linked 0 objects (front end?), skipping custom link\n");
 			return result;
-		}
 
 		auto deps_ok = true;
 		probing_gsc_includes = true;
@@ -872,7 +836,6 @@ namespace patches
 
 			if (include_offset + include_count * sizeof(uint64_t) > script.asset->len)
 			{
-				printf("gsc: custom script %llx has bogus include table, skipping custom link\n", script.asset->name);
 				deps_ok = false;
 				continue;
 			}
@@ -882,11 +845,7 @@ namespace patches
 			{
 				const auto* dep = find_gsc_obj(includes[i]);
 				if (!dep || !dep->buffer)
-				{
-					printf("gsc: include %llx not loaded yet (lobby?), skipping custom link this cycle\n",
-						includes[i] & 0x7FFFFFFFFFFFFFFF);
 					deps_ok = false;
-				}
 			}
 		}
 		probing_gsc_includes = false;
@@ -905,26 +864,17 @@ namespace patches
 			print_gsc_import_report(*script.asset, report);
 
 			if (report.unresolved)
-			{
-				printf("gsc: %s.gsc has %u unresolved import(s)\n", script.name.data(), report.unresolved);
 				++failed_scripts;
-			}
 		}
 
 		if (failed_scripts)
-		{
-			printf("gsc: NOT linking any custom script - %u script(s) failed verification\n", failed_scripts);
 			return result;
-		}
 
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
-			printf("gsc: linking custom script %s.gsc (%llx)\n", script.name.data(), script.asset->name);
-
-			// never fatal for our own scripts: a link failure must not raise DEV ERROR 12502
+			// a link failure must not raise DEV ERROR 12502
 			if (game::ScrLinker_Link(linker, script.asset->name, false) < 0)
 			{
-				printf("gsc: engine rejected %s.gsc, unloading all custom scripts\n", script.name.data());
 				unregister_custom_gsc(linker);
 				return result;
 			}
@@ -938,7 +888,6 @@ namespace patches
 	{
 		if (rawfile->len > 0 && rawfile->compressedLen == 0)
 		{
-			printf("db_get_raw_buffer_stub_iw9: returning uncompressed buffer for %llu (ret address: %p)\n", rawfile->name, (void*)_ReturnAddress());
 			std::memset(buf, 0, size);
 			std::memcpy(buf, rawfile->buffer, std::min(rawfile->len, size));
 			return;
@@ -946,8 +895,6 @@ namespace patches
 
 		db_get_raw_buffer_hook.invoke<void>(rawfile, buf, size);
 	}
-
-	// hud text goes over the wire as a netconststring index, so each menu row hijacks
 
 	struct custom_text_slot
 	{
@@ -1085,9 +1032,7 @@ namespace patches
 
 		return count;
 	}
-
-	game::dvar_t_IW9* sv_pad_packets_dvar = nullptr;
-	game::dvar_t_IW9* sv_pad_packets_dvar_debug = nullptr;
+	
 	game::dvar_t_IW9* sv_snapshot_delay_dvar = nullptr;
 
 	utils::hook::detour sv_snapshot_send_message_hook;
@@ -1240,7 +1185,7 @@ namespace patches
 			scheduler::once([]
 			{
 				sv_snapshot_delay_dvar = game::Dvar_RegisterInt("sv_snapshotDelay", 0, 0, 5000, game::DVAR_NOFLAG,
-					"Emulates remote-connection lag by delaying the client's render clock (ms)");
+					"Emulates remote connection lag by delaying the client's render clock (ms)");
 			}, scheduler::main);
 		}
 	};

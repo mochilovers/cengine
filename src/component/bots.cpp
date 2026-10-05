@@ -17,7 +17,7 @@ namespace bots
 {
 	namespace
 	{
-		constexpr size_t max_bot_name_length = 31;
+		constexpr size_t MAX_BOT_NAME_LENGTH = 31;
 
 		std::vector<std::string> bot_names{};
 		bool bot_names_loaded = false;
@@ -57,9 +57,9 @@ namespace bots
 			for (auto& name : utils::string::split(bots_content, '\n'))
 			{
 				name = utils::string::replace(name, "\r", "");
-				if (name.size() > max_bot_name_length)
+				if (name.size() > MAX_BOT_NAME_LENGTH)
 				{
-					name.resize(max_bot_name_length);
+					name.resize(MAX_BOT_NAME_LENGTH);
 				}
 
 				if (!name.empty())
@@ -140,7 +140,6 @@ namespace bots
 			return game::dvar_is_enabled_safe(sv_running);
 		}
 
-		// svs.clients keeps stale connected flags after a match ends, so lobby lookups must skip them
 		bool name_in_use(const std::string& name)
 		{
 			if (!client_layout.valid() || !server_running())

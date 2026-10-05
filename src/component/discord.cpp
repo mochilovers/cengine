@@ -32,6 +32,7 @@ namespace discord
 		presence_strings strings;
 		std::int64_t match_start_timestamp = 0;
 
+		// hardcoded, dont like it but its okay -mikey
 		const std::unordered_map<std::string, std::string> map_display_names =
 		{
 			{"mp_jup_afghan_v2", "Afghan"},
