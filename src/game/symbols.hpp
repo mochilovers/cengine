@@ -90,7 +90,7 @@ namespace game
 		std::uint32_t offset) = nullptr;
 	WEAK void(*Scr_SetThreadPosition)(game::scrContext_t* scr_context, int val) = nullptr;
 	WEAK void(*Scr_EmitFunction)()  = nullptr;
-	WEAK __int64(*ScrLinker_Link)(void*, uint64_t, int) = nullptr;
+	WEAK int(*ScrLinker_Link)(void*, uint64_t, bool) = nullptr;
 	WEAK __int64(*Scr_LinkedForcedIncludes)(game::scrContext_t* scr_context, bool errors_are_fatal) = nullptr;
 	WEAK __int64(*SV_AgentSetupAgentCount)(char*) = nullptr;
 

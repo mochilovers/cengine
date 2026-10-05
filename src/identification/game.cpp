@@ -99,10 +99,15 @@ namespace identification::game
 			}
 		}
 
-		char buf[64];
-		_snprintf_s(buf, _TRUNCATE, "[iden] unknown exe: xxh32=0x%08X nt_ts=0x%08X\n",
-			get_game_xxh32_checksum(), get_game_nt_timestamp());
-		printf("%s", buf);
+		const auto message = std::format(
+			"Unknown game executable:\n{}\n\n"
+			"xxh32: 0x{:08X}\n"
+			"nt timestamp: 0x{:08X}\n\n"
+			"Press Ctrl+C to copy this message.",
+			utils::nt::library{}.get_path().string(), get_game_xxh32_checksum(), get_game_nt_timestamp());
+
+		printf("[iden] %s\n", message.c_str());
+		MSG_BOX_WARN(message.c_str());
 
 		return target;
 	}

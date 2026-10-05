@@ -120,6 +120,24 @@ namespace patches
 	static_assert(offsetof(GscObjAsset, buffer) == 0x10);
 	static_assert(sizeof(GscObjAsset) == 24);
 
+	struct ScrLinkerEntry
+	{
+		const GscObj23* obj;
+		uint32_t references;
+		uint32_t generation;
+	};
+	static_assert(sizeof(ScrLinkerEntry) == 16);
+
+	struct ScrLinker
+	{
+		void* context;
+		uint64_t script_memory;
+		ScrLinkerEntry* entries;
+		uint32_t entry_count;
+		uint32_t generation;
+	};
+	static_assert(offsetof(ScrLinker, entry_count) == 24);
+
 	struct custom_gsc_script
 	{
 		std::string data;
@@ -805,7 +823,24 @@ namespace patches
 	}
 
 	utils::hook::detour link_forced_includes_hook;
-	__int64 link_forced_includes_stub(void* linker, bool errors_are_fatal)
+	bool is_custom_gsc_obj(const GscObj23* obj)
+	{
+		const auto* address = reinterpret_cast<const uint8_t*>(obj);
+		return custom_region_base && address >= custom_region_base && address < custom_region_base + custom_region_size;
+	}
+
+	void unregister_custom_gsc(ScrLinker* linker)
+	{
+		auto* const begin = linker->entries;
+		auto* const end = std::remove_if(begin, begin + linker->entry_count, [](const ScrLinkerEntry& entry)
+		{
+			return is_custom_gsc_obj(entry.obj);
+		});
+
+		linker->entry_count = static_cast<uint32_t>(end - begin);
+	}
+
+	__int64 link_forced_includes_stub(ScrLinker* linker, bool errors_are_fatal)
 	{
 		custom_gsc_scripts.clear();
 		engine_gsc_scripts.clear();
@@ -821,8 +856,7 @@ namespace patches
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
 
-		const auto linked_count = *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(linker) + 24);
-		if (linked_count == 0)
+		if (linker->entry_count == 0)
 		{
 			printf("gsc: engine linked 0 objects (front end?), skipping custom link\n");
 			return result;
@@ -864,6 +898,7 @@ namespace patches
 
 		rebuild_custom_gsc_export_names();
 
+		auto failed_scripts = 0u;
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
 			const auto report = verify_gsc_imports(*script.asset);
@@ -871,15 +906,28 @@ namespace patches
 
 			if (report.unresolved)
 			{
-				printf("gsc: NOT linking custom script %llx - %u unresolved import(s)\n",
-					script.asset->name, report.unresolved);
-				continue;
+				printf("gsc: %s.gsc has %u unresolved import(s)\n", script.name.data(), report.unresolved);
+				++failed_scripts;
 			}
+		}
 
-			printf("gsc: linking custom script %llx\n", script.asset->name);
+		if (failed_scripts)
+		{
+			printf("gsc: NOT linking any custom script - %u script(s) failed verification\n", failed_scripts);
+			return result;
+		}
+
+		for (const auto& [masked_hash, script] : custom_gsc_scripts)
+		{
+			printf("gsc: linking custom script %s.gsc (%llx)\n", script.name.data(), script.asset->name);
 
 			// never fatal for our own scripts: a link failure must not raise DEV ERROR 12502
-			game::ScrLinker_Link(linker, script.asset->name, false);
+			if (game::ScrLinker_Link(linker, script.asset->name, false) < 0)
+			{
+				printf("gsc: engine rejected %s.gsc, unloading all custom scripts\n", script.name.data());
+				unregister_custom_gsc(linker);
+				return result;
+			}
 		}
 
 		return result;
