@@ -53,6 +53,7 @@ namespace identification::game
 	};
 
 	game_iden get_jup_game_iden();
+	game_iden get_t10_game_iden();
 
 	std::uint32_t get_game_xxh32_checksum();
 	std::uint32_t get_game_nt_timestamp();

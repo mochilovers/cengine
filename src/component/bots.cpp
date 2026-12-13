@@ -283,7 +283,7 @@ namespace bots
 
 		void post_unpack() override
 		{
-			auto _ = resolve_client_layout(); // lol
+			resolve_client_layout();
 			load_bot_data();
 
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);

@@ -77,7 +77,7 @@ namespace identification::game
 
 	static game_iden_target resolve_target()
 	{
-		const game_iden idens[] = { get_jup_game_iden() };
+		const game_iden idens[] = { get_jup_game_iden(), get_t10_game_iden() };
 		game_iden_target target{};
 
 		for (const auto& iden : idens)

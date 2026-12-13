@@ -34,6 +34,12 @@ newoption {
 	value = "PATH"
 }
 
+newoption {
+	trigger = "copy-to-bo6",
+	description = "Optional, copy the DLL to the BO6 game folder after build.",
+	value = "PATH"
+}
+
 dependencies.load()
 
 workspace "jup-mod"
@@ -97,6 +103,10 @@ workspace "jup-mod"
 
         if _OPTIONS["copy-to"] then
             postbuildcommands {"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to"] .. "\""}
+        end
+
+        if _OPTIONS["copy-to-bo6"] then
+            postbuildcommands {"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to-bo6"] .. "\""}
         end
 
     group "Dependencies"
