@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 #include "game/game.hpp"
+#include <identification/game.hpp>
 
 #include "gsc_builtins.hpp"
 
@@ -414,6 +415,12 @@ namespace weapon_anim
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+			if (game_ == "t10-mod"s)
+			{
+				return;
+			}
+
 			// mov r8, rva bg_weaponDefs[rcx+rdx*8] with rcx = __ImageBase, then mov r14, [r8+animPackage]
 			batch.add("weapon_anim::bg_weaponDefs", reinterpret_cast<void**>(&bg_weaponDefs),
 				"4C 8B 84 D1 ? ? ? ? 0F B7 17 49 8B E8 4A 8B B4 C9 ? ? ? ? 4C 89 44 24 ? 4D 8B B0 ? ? 00 00",

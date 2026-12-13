@@ -1178,6 +1178,7 @@ namespace game
 		const float* vectorValue;
 		const char* codePosValue;
 		unsigned __int64 scriptCodePosValue;
+		unsigned __int64 hashValue;
 		unsigned int pointerValue;
 		VariableStackBuffer* stackValue;
 		unsigned int entityOffset;

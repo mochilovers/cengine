@@ -10,6 +10,7 @@
 #include <utils/nt.hpp>
 #include <utils/hook.hpp>
 #include <component/gpc/gpc_engine.hpp>
+#include <component/command.hpp>
 
 //#define HINA_BUILD
 
@@ -41,20 +42,6 @@ namespace
 		}
 
 		return SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni);
-	}
-
-	void ensure_console()
-	{
-		if (GetConsoleWindow() || !AllocConsole())
-		{
-			return;
-		}
-
-		FILE* stream;
-		freopen_s(&stream, "CONOUT$", "w", stdout);
-		freopen_s(&stream, "CONOUT$", "w", stderr);
-		freopen_s(&stream, "CONIN$", "r", stdin);
-		setvbuf(stdout, nullptr, _IONBF, 0);
 	}
 
 	void remove_crash_file()
@@ -138,7 +125,7 @@ namespace
 		// people will start with admin rights if it crashes.
 		//limit_parallel_dll_loading();
 
-		ensure_console();
+		command::ensure_console();
 		srand(uint32_t(time(nullptr)));
 #ifndef HINA_BUILD
 		remove_crash_file();

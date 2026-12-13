@@ -22,6 +22,8 @@ namespace command
 		std::unordered_map<std::string, std::function<void()>> handlers;
 		utils::concurrency::container<std::queue<std::string>> console_input;
 
+		bool owns_console = false;
+
 		constexpr std::size_t cbuf_text_size = 0x1000;
 		char* cbuf_text = nullptr;
 
@@ -288,16 +290,10 @@ namespace command
 
 		bool start_console_reader()
 		{
-			if (!GetConsoleWindow())
-				return false;
-
-			if (!can_execute_commands())
+			if (!owns_console || !can_execute_commands())
 			{
 				return false;
 			}
-
-			FILE* in;
-			freopen_s(&in, "CONIN$", "r", stdin);
 
 			utils::thread::create_named_thread("Console Input", []()
 			{
@@ -325,6 +321,22 @@ namespace command
 				handlers[command]();
 			}
 		}
+	}
+
+	void ensure_console()
+	{
+		if (GetConsoleWindow() || !AllocConsole())
+		{
+			return;
+		}
+
+		owns_console = true;
+
+		FILE* stream;
+		freopen_s(&stream, "CONOUT$", "w", stdout);
+		freopen_s(&stream, "CONOUT$", "w", stderr);
+		freopen_s(&stream, "CONIN$", "r", stdin);
+		setvbuf(stdout, nullptr, _IONBF, 0);
 	}
 
 	void add_raw(const char* name, void (*callback)())
@@ -357,6 +369,31 @@ namespace command
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
+			if (game_ == "t10-mod"s)
+			{
+				batch.add(SETUP_POINTER(game::SV_CmdsMP_RequestMapRestart),
+					"48 89 5C 24 20 55 56 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? "
+					"41 0F B6 F0 0F B6 FA 0F B6 D9 E8");
+
+				static constexpr auto add_command_internal = "48 89 5C 24 08 4C 8B 15 ? ? ? ? 48 8B DA 4C 8B D9 4D 85 D2 74";
+				batch.add(SETUP_POINTER(game::Cmd_AddCommandInternal), add_command_internal);
+				batch.add(SETUP_POINTER(game::s_cmd_functions), add_command_internal, SETUP_MOD(add(8).rip()));
+
+				batch.add(SETUP_POINTER(game::cmd_args), "48 63 05 ? ? ? ? 48 8D ? ? ? ? ? 83 7C ? 44",
+					SETUP_MOD(add(3).rip()));
+
+				batch.add(SETUP_POINTER(game::GScr_EndLobby), "4C 8B DC 55 53 57 48 8B EC 48 83 EC ? 48 8B 1D");
+
+				static constexpr auto end_lobby_cbuf_text =
+					"B9 25 00 00 00 E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B ? 48 63 83 ? ? ? ? 44 8D ? ? 44 3B 83 ? ? ? ? 7D ? "
+					"44 8D ? 01 4D 63 C0 48 8D 0C 03 48 8D 15 ? ? ? ? E8 ? ? ? ? 01 ? ? ? ? ? B9 25 00 00 00 48 83 C4 ? 5F 5B 5D E9";
+				batch.add(SETUP_POINTER(game::GScr_EndLobby_cbuf_text_strlen), end_lobby_cbuf_text, SETUP_MOD(add(13)));
+				batch.add(SETUP_POINTER(game::GScr_EndLobby_cbuf_text_memcpy), end_lobby_cbuf_text, SETUP_MOD(add(58)));
+				return;
+			}
+
 			batch.add(SETUP_POINTER(game::SV_CmdsMP_RequestMapRestart),
 				"40 55 53 57 48 8D 6C 24 ? 48 81 EC ? ? 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? 0F");
 
@@ -381,7 +418,8 @@ namespace command
 
 		void post_start() override
 		{
-			SetConsoleTitleA("neura engine");
+			if (owns_console)
+				SetConsoleTitleA("neura engine");
 			printf("neura (cicada) patch started!\n");
 		}
 
@@ -389,7 +427,7 @@ namespace command
 		{
 			add("map_restart", []()
 			{
-				game::SV_CmdsMP_RequestMapRestart(1, 0);
+				game::SV_CmdsMP_RequestMapRestart(true, false, false);
 			});
 
 			if (start_console_reader())

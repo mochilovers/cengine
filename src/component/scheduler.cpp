@@ -163,6 +163,16 @@ namespace scheduler
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
+			if (game_ == "t10-mod"s)
+			{
+				batch.add(SETUP_POINTER(game::FenceManager_Frame),
+					"40 53 48 83 EC 30 48 8D 0D ? ? ? ? 48 89 74 24 40 E8 ? ? ? ? 33 DB 84 C0 74 ? "
+					"48 8D 0D ? ? ? ? E8 ? ? ? ? F6 D8 1B C9 83 C1 02");
+				return;
+			}
+
 			batch.add(SETUP_POINTER(game::FenceManager_Frame), "8B CB E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8b 05 ? ? ? ? 8B", SETUP_MOD(add(8).rip()));
 		}
 

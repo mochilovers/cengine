@@ -244,21 +244,21 @@ namespace store
 			}
 
 			stored_value value{};
-			switch (param->type)
+			switch (gsc_builtins::get_type(*param))
 			{
-			case game::VAR_INTEGER:
+			case gsc_builtins::value_type::integer:
 				value.type = type_int;
 				value.int_value = param->u.intValue;
 				break;
-			case game::VAR_FLOAT:
+			case gsc_builtins::value_type::floating:
 				value.type = type_float;
 				value.float_value = param->u.floatValue;
 				break;
-			case game::VAR_STRING:
+			case gsc_builtins::value_type::string:
 				value.type = type_string;
 				value.string_value = gsc_builtins::get_param_string(context, 2).value_or(std::string());
 				break;
-			case game::VAR_VECTOR:
+			case gsc_builtins::value_type::vector:
 				if (!param->u.vectorValue)
 				{
 					return;

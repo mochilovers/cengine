@@ -28,6 +28,7 @@ namespace colors
 		std::vector<DWORD> color_table;
 
 		void* rainbow_color_override_addr{};
+		std::size_t rainbow_color_slots = 1;
 
 		DWORD hsv_to_rgb(const hsv_color hsv)
 		{
@@ -116,7 +117,7 @@ namespace colors
 			if (rainbow_color_override_addr)
 			{
 				const auto rgb = hsv_to_rgb({ static_cast<uint8_t>((game::Sys_Milliseconds() / 30) % 256), 255, 255 });
-				*reinterpret_cast<DWORD*>(rainbow_color_override_addr) = 0xFF000000u | rgb;
+				std::fill_n(static_cast<DWORD*>(rainbow_color_override_addr), rainbow_color_slots, 0xFF000000u | rgb);
 			}
 
 			return call_spoofer::spoof_hook_invoke<std::int64_t>(color_index_hook, a1);
@@ -128,6 +129,21 @@ namespace colors
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
+			if (game_ == "t10-mod"s)
+			{
+				batch.add(SETUP_POINTER(game::ColorIndex), "80 E9 ?? B8 ?? 00 00 00 0F B6 ?? 80 FA");
+
+				// T10 keeps one colour per local client behind RB_LookupColor's jump table
+				batch.add(SETUP_POINTER(rainbow_color_override_addr),
+					"83 C0 DD 83 F8 1A 77 ? 48 98 41 0F B6 84 02 ? ? ? ? 45 8B 8C 82 ? ? ? ? 4D 03 CA 41 FF E1 "
+					"49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82",
+					SETUP_MOD(add(0x44).based_rel()));
+				rainbow_color_slots = 2;
+				return;
+			}
+
 			batch.add(SETUP_POINTER(game::Com_CleanName),
 				"41 B8 24 00 00 00 ? 8D ? ? ? 00 00 48 8B C8 E8", SETUP_MOD(add(17).rip()));
 
@@ -140,7 +156,8 @@ namespace colors
 		void post_unpack() override
 		{
 			// allows colored name in-game
-			utils::hook::jump(game::Com_CleanName, com_clean_name_stub, true);
+			if (game::Com_CleanName)
+				utils::hook::jump(game::Com_CleanName, com_clean_name_stub, true);
 
 			// patch I_CleanStr
 			utils::hook::jump(game::I_CleanStr, i_clean_str_stub, true);

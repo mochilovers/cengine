@@ -55,7 +55,7 @@ namespace game
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_impl)(XAssetType type, std::uint64_t name, int a3, int createDefault) = nullptr;
 	WEAK void(*DB_LoadFastfiles)(const XZoneInfo* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
 
-	WEAK int(*DB_IsXAssetDefault)(XAssetType type, const char* name) = nullptr;
+	WEAK int(*DB_IsXAssetDefault)(XAssetType type, std::uint64_t name) = nullptr;
 	WEAK int(*DB_XAssetExists)(XAssetType type, const char* name) = nullptr;
 	WEAK int(*DB_GetRawBuffer)(void* rawfile, char* buf, int size) = nullptr;
 
@@ -85,6 +85,7 @@ namespace game
 	// NCS
 	WEAK bool(*NetConstStrings_GetIndexPlusOneFromName)(int type, const char* name, std::uint32_t* out_index) = nullptr;
 	WEAK bool(*NetConstStrings_GetNameFromIndexPlusOne)(int type, std::uint32_t index, const char** out_name) = nullptr;
+	WEAK bool(*NetConstStrings_GetIndexPlusOneFromHash)(int type, std::uint64_t hash, std::uint32_t* out_index) = nullptr;
 
 	// Scr
 	WEAK void(*Scr_AddClassField)(game::scrContext_t* scr_context, std::uint8_t class_num, std::uint32_t name, std::uint32_t canonical_string,
@@ -93,7 +94,7 @@ namespace game
 	WEAK void(*Scr_EmitFunction)()  = nullptr;
 	WEAK int(*ScrLinker_Link)(void*, uint64_t, bool) = nullptr;
 	WEAK __int64(*Scr_LinkedForcedIncludes)(game::scrContext_t* scr_context, bool errors_are_fatal) = nullptr;
-	WEAK __int64(*SV_AgentSetupAgentCount)(char*) = nullptr;
+	WEAK __int64(*SV_AgentSetupAgentCount)(std::uintptr_t gametype) = nullptr;
 
 	// ScrAPI - the engine's builtin function/method tables the GSC linker resolves against
 	WEAK void* (*ScrAPI_AddFunctionCollection)(void* api, const BuiltinTable* table) = nullptr;
@@ -103,7 +104,7 @@ namespace game
 	WEAK std::uint16_t (*ScrAPI_FindMethod)(void* api, std::uint64_t name) = nullptr;
 
 	WEAK bool (*Scr_CastString)(game::scrContext_t* scr_context, __int64* out) = nullptr;
-	WEAK __int64* (*Scr_PeekXHashDvar)(__int64* a1, game::scrContext_t* scr_context, int index) = nullptr;
+	WEAK void* Scr_PeekXHashDvar = nullptr;
 	
 	WEAK const char* (*Scr_GetString)(scrContext_t* context, unsigned int index) = nullptr;
 
@@ -126,7 +127,7 @@ namespace game
 	WEAK const char*(*SL_ConvertToString)(scr_string_t stringalue) = nullptr;
 
 	// SV
-	WEAK void(*SV_CmdsMP_RequestMapRestart)(bool load_scripts, bool migrate) = nullptr;
+	WEAK void(*SV_CmdsMP_RequestMapRestart)(bool load_scripts, bool migrate, bool preserve_time) = nullptr;
 	WEAK const char* (*SV_BotGetRandomName)() = nullptr;
 	WEAK int(*Sys_Milliseconds)() = nullptr;
 
@@ -146,12 +147,12 @@ namespace game
 	// Weapon system (sig-scanned)
 	WEAK void(*PmoveSingle_sig)(pmove_t* pm) = nullptr;
 	WEAK void(*PM_Weapon_sig)(pmove_t* pm, pml_t* pml) = nullptr;
-	WEAK void(*PM_Weapon_ProcessHand_sig)(pmove_t* pm, pml_t* pml, int delayedAction, int hand) = nullptr;
+	WEAK bool(*PM_Weapon_ProcessHand_sig)(pmove_t* pm, pml_t* pml, int delayedAction, int hand) = nullptr;
 	WEAK void(*PM_BeginWeaponChange_sig)(pmove_t* pm, pml_t* pml, const Weapon* newweapon, bool isNewAlternate, bool quick) = nullptr;
 	WEAK void(*PM_Weapon_Idle_sig)(pmove_t* pm, int hand) = nullptr;
 	WEAK unsigned int(*PM_GetWeaponFireButton_sig)(const pmove_t* pm, const Weapon* weapon, int hand, bool modifier) = nullptr;
 	WEAK const Weapon*(*BG_GetCurrentWeaponForPlayer_sig)(void* weaponMap, const playerState_s* ps) = nullptr;
-	WEAK int(*BG_PlayerLastWeaponHand_sig)(void* weaponMap, playerState_s* ps) = nullptr;
+	WEAK std::uint8_t(*BG_PlayerLastWeaponHand_sig)(void* weaponMap, playerState_s* ps) = nullptr;
 	WEAK bool(*PM_IsSprinting)(playerState_s* pm) = nullptr;
 
 	/***************************************************************

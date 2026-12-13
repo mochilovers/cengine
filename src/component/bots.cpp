@@ -35,13 +35,41 @@ namespace bots
 			std::uint32_t gentity = 0;
 			std::uint32_t gclient = 0;
 			std::uint32_t name = 0;
-			int (*stricmp)(const char*, const char*) = nullptr;
 
 			bool valid() const
 			{
-				return clients && client_count && gentity && gclient && name && stricmp;
+				return clients && client_count && gentity && gclient && name;
 			}
 		} client_layout;
+
+		struct dedupe_site
+		{
+			std::uint32_t gentity;
+			std::uint32_t gclient;
+			std::uint32_t name;
+			std::string_view clients_opcode;
+			std::string_view count_opcode;
+			std::uint32_t scan_back;
+		};
+
+		constexpr dedupe_site jup_dedupe_site{ 15, 35, 42, "\x4C\x8D\x25", "\x8B\x1D", 32 };
+		constexpr dedupe_site t10_dedupe_site{ 0x19, 0x3A, 0x47, "\x4C\x8D\x3D", "\x44\x8B\x05", 0x30 };
+
+		const dedupe_site* dedupe = &jup_dedupe_site;
+
+		template <typename T>
+		T* find_rip_operand_before(std::uint8_t* site, const std::string_view opcode, const std::uint32_t scan_back)
+		{
+			for (auto* p = site - opcode.size(); p >= site - scan_back; --p)
+			{
+				if (std::memcmp(p, opcode.data(), opcode.size()) == 0)
+				{
+					return memory::scanned_result<void>(p + opcode.size()).rip().as<T*>();
+				}
+			}
+
+			return nullptr;
+		}
 
 		void load_bot_data()
 		{
@@ -79,23 +107,11 @@ namespace bots
 			}
 
 			const auto loop = static_cast<std::uint8_t*>(bot_name_dedupe_loop);
-
-			client_layout.gentity = *reinterpret_cast<std::uint32_t*>(loop + 15);
-			client_layout.gclient = *reinterpret_cast<std::uint32_t*>(loop + 35);
-			client_layout.name = *reinterpret_cast<std::uint32_t*>(loop + 42);
-			client_layout.stricmp = memory::scanned_result<void>(loop + 53).add(1).rip().as<decltype(client_layout.stricmp)>();
-
-			for (auto p = loop - 3; p >= loop - 32; --p)
-			{
-				if (!client_layout.clients && p[0] == 0x4C && p[1] == 0x8D && p[2] == 0x25)
-				{
-					client_layout.clients = memory::scanned_result<void>(p + 3).rip().as<void**>();
-				}
-				else if (!client_layout.client_count && p[0] == 0x8B && p[1] == 0x1D)
-				{
-					client_layout.client_count = memory::scanned_result<void>(p + 2).rip().as<int*>();
-				}
-			}
+			client_layout.gentity = *reinterpret_cast<std::uint32_t*>(loop + dedupe->gentity);
+			client_layout.gclient = *reinterpret_cast<std::uint32_t*>(loop + dedupe->gclient);
+			client_layout.name = *reinterpret_cast<std::uint32_t*>(loop + dedupe->name);
+			client_layout.clients = find_rip_operand_before<void*>(loop, dedupe->clients_opcode, dedupe->scan_back);
+			client_layout.client_count = find_rip_operand_before<int>(loop, dedupe->count_opcode, dedupe->scan_back);
 
 			return client_layout.valid();
 		}
@@ -157,7 +173,7 @@ namespace bots
 				}
 
 				const auto current = client_name(client);
-				if (current && client_layout.stricmp(current, name.data()) == 0)
+				if (current && _stricmp(current, name.data()) == 0)
 				{
 					return true;
 				}
@@ -273,8 +289,24 @@ namespace bots
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
 			batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot), "E8 ? ? ? ? 48 8D 3D ? ? ? ? 48 8B 48 08 48 8B C1",
 				GRAB_CALL);
+
+			if (game_ == "t10-mod"s)
+			{
+				dedupe = &t10_dedupe_site;
+
+				batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
+					"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 40 "
+					"45 8B F9 4D 8B E0 44 8B F2 8B E9 85 C9 0F 88");
+				batch.add(SETUP_POINTER(bot_name_dedupe_loop),
+					"49 8B 14 F7 80 7A 08 ? 0F 85 ? ? ? ? 4D 85 F6 74 ? 49 8B 06 48 8B 8A ? ? ? ? 0F B7 00 66 39 01 "
+					"0F 84 ? ? ? ? 48 8B 82 ? ? ? ? 48 C7 C3 FF FF FF FF 48 8B B8 ? ? ? ? ? ? 48 FF C3 80 BC 1F ? ? ? ? 00 75");
+				return;
+			}
+
 			batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
 				"4C 89 44 24 18 53 57 41 55 41 57 48 83 EC 48 45 8B E9 49 8B F8 8B DA 44 8B F9 85 C9 0F 88 ? ? ? ? 48 8B 0D");
 			batch.add(SETUP_POINTER(bot_name_dedupe_loop),

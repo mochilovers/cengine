@@ -37,8 +37,24 @@ namespace weapon
 		return (words[button >> 5] & (0x80000000u >> (button & 31))) != 0;
 	}
 
-	constexpr unsigned int button_ads = 10;
-	constexpr unsigned int button_fire_modifier = 48;
+	struct weapon_layout
+	{
+		std::uint32_t weapon_state;
+		std::uint64_t swap_states;
+		unsigned int button_ads;
+		unsigned int button_fire_modifier;
+		std::size_t raise_time_write_length;
+	};
+
+	constexpr weapon_layout jup_layout{ 0x24, 0x1E7F9F, 10, 48, 3 };
+	constexpr weapon_layout t10_layout{ 0x28, 0x1F1FE1F, 11, 49, 7 };
+
+	const weapon_layout* layout = &jup_layout;
+
+	int& weapon_state(game::PlayerActiveWeaponState* state)
+	{
+		return *reinterpret_cast<int*>(reinterpret_cast<std::uint8_t*>(state) + layout->weapon_state);
+	}
 
 	void* get_weapon_map(game::pmove_t* pm)
 	{
@@ -62,12 +78,10 @@ namespace weapon
 			reinterpret_cast<std::uint8_t*>(pm->ps) + ps_weapEquippedData_offset + (index * weap_equipped_data_stride));
 	}
 
-	constexpr std::uint64_t weapon_swap_states = 0x1E7F9F;
-
 	bool is_weapon_swap_state(int weaponState)
 	{
 		const auto bit = static_cast<unsigned int>(weaponState - 1);
-		return bit < 64 && ((weapon_swap_states >> bit) & 1) != 0;
+		return bit < 64 && ((layout->swap_states >> bit) & 1) != 0;
 	}
 
 	int forced_weap_anim = -1;
@@ -117,7 +131,7 @@ namespace weapon
 		if (!game::dvar_is_enabled_safe(instashoots_dvar))
 			return;
 
-		int state = get_weap_state_ptr(pm, hand)->weaponState;
+		const auto state = weapon_state(get_weap_state_ptr(pm, hand));
 		if (state != game::WEAPON_RAISING && state != game::WEAPON_RAISING_ALTSWITCH)
 			return;
 
@@ -125,22 +139,22 @@ namespace weapon
 			get_weapon_map(pm), pm->ps);
 
 		const auto fire_button = game::PM_GetWeaponFireButton_sig(
-			pm, currentWeapon, hand, button_pressed(pm, button_fire_modifier));
+			pm, currentWeapon, hand, button_pressed(pm, layout->button_fire_modifier));
 
 		if (button_pressed(pm, fire_button))
 		{
-			int lastHand = game::BG_PlayerLastWeaponHand_sig(get_weapon_map(pm), pm->ps);
+			const int lastHand = game::BG_PlayerLastWeaponHand_sig(get_weapon_map(pm), pm->ps);
 			for (int i = 0; i <= lastHand; i++)
 				game::PM_Weapon_Idle_sig(pm, i);
 		}
 	}
 
 	utils::hook::detour PM_Weapon_ProcessHand_hook;
-	void PM_Weapon_ProcessHand_stub(game::pmove_t* pm, game::pml_t* pml,
+	bool PM_Weapon_ProcessHand_stub(game::pmove_t* pm, game::pml_t* pml,
 		int delayedAction, int hand)
 	{
 		instashoots_check(pm, hand);
-		PM_Weapon_ProcessHand_hook.invoke<void>(pm, pml, delayedAction, hand);
+		return PM_Weapon_ProcessHand_hook.invoke<bool>(pm, pml, delayedAction, hand);
 	}
 
 	void canzooms_check(game::pmove_t* pm)
@@ -149,7 +163,7 @@ namespace weapon
 			return;
 
 		auto weap_state = get_weap_state_ptr(pm, 0);
-		if (!weap_state || !is_weapon_swap_state(weap_state->weaponState))
+		if (!weap_state || !is_weapon_swap_state(weapon_state(weap_state)))
 			return;
 
 		const game::Weapon* currentWeapon = game::BG_GetCurrentWeaponForPlayer_sig(get_weapon_map(pm), pm->ps);
@@ -157,9 +171,9 @@ namespace weapon
 		if (dualWielding)
 			return;
 
-		if (button_pressed(pm, button_ads))
+		if (button_pressed(pm, layout->button_ads))
 		{
-			weap_state->weaponState = game::WEAPON_READY;
+			weapon_state(weap_state) = game::WEAPON_READY;
 			weap_state->weaponTime = 0;
 			weap_state->weaponDelay = 0;
 		}
@@ -206,6 +220,15 @@ namespace weapon
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
+			if (game_ == "t10-mod"s)
+			{
+				layout = &t10_layout;
+				find_t10_signatures(batch);
+				return;
+			}
+
 			batch.add(SETUP_POINTER(game::PM_Weapon_sig),
 				"48 8B D5 48 8B CF E8 ? ? ? ? 48 8B 4F 08 4C 8B ?? 24",
 				SETUP_MOD(add(7).rip()));
@@ -269,6 +292,72 @@ namespace weapon
 				SETUP_OFFSET_MOD(add(2).as<std::uint32_t&>()));
 		}
 
+		static void find_t10_signatures(memory::signature_store& batch)
+		{
+			batch.add(SETUP_POINTER(game::PM_Weapon_sig),
+				"48 8B D5 48 8B CF E8 ? ? ? ? 48 8B 4F 08 4C 8B ?? 24",
+				SETUP_MOD(add(7).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
+				"41 0F B6 F1 4C 8B F2 44 0F B6 CE 48 8B E9 E8 ? ? ? ? 84 C0 0F 85",
+				SETUP_MOD(add(15).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_IsSprinting),
+				"8B 81 ? ? 00 00 85 C0 74 ? 3B 81 ? ? 00 00 0F");
+
+			batch.add(SETUP_POINTER(game::PM_BeginWeaponChange_sig),
+				"48 8B CE 4C 8B 44 24 ? 88 44 24 20 E8 ? ? ? ? 48 83 C4 ? 41",
+				SETUP_MOD(add(13).rip()));
+
+			batch.add(SETUP_POINTER(game::CG_UpdateViewWeaponAnim),
+				"E8 ? ? ? ? E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB 48 83 C4 20",
+				SETUP_MOD(add(20).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_Weapon_Idle_sig),
+				"7F 0A 33 D2 48 8B ? E8 ? ? ? ? 4C 8B",
+				SETUP_MOD(add(8).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_GetWeaponFireButton_sig),
+				"E8 ? ? ? ? 8B C8 BB 00 00 00 80 83 E1 1F 8B C0", GRAB_CALL);
+
+			batch.add(SETUP_POINTER(game::BG_GetCurrentWeaponForPlayer_sig),
+				"8B 82 ? ? 00 00 4C 8B C1 C1 E8 ? A8 01 74 ? 0F B7 82 ? ? 00 00 48 8D 14 C0 48 8B 41 08 "
+				"48 8D 04 D0 48 83 C0 02 C3");
+
+			batch.add(SETUP_POINTER(game::BG_PlayerLastWeaponHand_sig),
+				"48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 4C 8B C0 48 8B D7 48 8B CB "
+				"E8 ? ? ? ? 84 C0 74 ? B0 01");
+
+			batch.add(SETUP_POINTER(game::BG_PlayerDualWieldingWeapon),
+				"48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 49 8B F8 48 8B CA 48 8B DA E8 ? ? ? ? "
+				"84 C0 74 ? 66 83 3F 00");
+
+			batch.add("nop_target_1", reinterpret_cast<void**>(&nop_target_1),
+				"89 84 ? ? ? 00 00 ? 84 ? 75 ? 48 8B 4C 24 ? 41 0F B6 ? E8");
+
+			static constexpr auto weap_anim_toggle =
+				"83 79 10 07 7D ? 41 0F B6 C0 4C 69 C8 ? ? ? ? 0F BF D2 4C 03 C9 8B C2 0F BA F0 08 "
+				"45 8B 81 ? ? ? ? 45 8B D0 41 8B 89";
+
+			batch.add(SETUP_OFFSET(pmove_weapState_stride), weap_anim_toggle,
+				SETUP_OFFSET_MOD(add(13).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_weapState_offset), weap_anim_toggle,
+				SETUP_OFFSET_MOD(add(32).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(ps_weapEquippedData_offset),
+				"66 83 3F 00 74 ? 4C 8B C7 48 8B D3 48 8B CE E8 ? ? ? ? 85 C0 78 ? 48 98 48 83 C0 ? 48 6B C0 3C 48 03 C3",
+				SETUP_OFFSET_MOD(add(29).as<std::uint8_t&>() * weap_equipped_data_stride));
+
+			batch.add(SETUP_OFFSET(pmove_buttons_offset),
+				"8B C8 BB 00 00 00 80 83 E1 1F 8B C0 D3 EB ? 8B ? 48 C1 E8 05 23 5C 86 ?",
+				SETUP_OFFSET_MOD(add(24).as<std::uint8_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_weaponMap_offset),
+				"4C 8B 81 ? ? 00 00 44 0F B6 CA 48 8B 91 ? ? 00 00 48 8B 49 08 E9",
+				SETUP_OFFSET_MOD(add(3).as<std::uint32_t&>()));
+		}
+
 		void post_unpack() override
 		{
 			scheduler::once([]
@@ -282,7 +371,7 @@ namespace weapon
 			}, scheduler::main);
 
 			if (nop_target_1)
-				utils::hook::nop(nop_target_1, 3);
+				utils::hook::nop(nop_target_1, layout->raise_time_write_length);
 
 			if (game::PM_Weapon_sig)
 				PM_Weapon_hook.create(game::PM_Weapon_sig, PM_Weapon_stub);

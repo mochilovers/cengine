@@ -50,6 +50,7 @@ namespace patches
 		return game::Core_strcpy_va(a1, a2, a3, a4);
 	}
 
+	// T10's header drops two padding words, but every field read here keeps its JUP offset
 	struct GscObj23
 	{
 		uint8_t magic[8];
@@ -97,19 +98,57 @@ namespace patches
 	};
 	static_assert(sizeof(GscImport) == 24);
 
+	struct GscExport23
+	{
+		uint64_t name;
+		uint64_t name_space;
+		uint64_t full_name_space;
+		uint64_t checksum;
+		uint32_t cseg_offset;
+		uint8_t param_count;
+		uint8_t flags;
+	};
+	static_assert(sizeof(GscExport23) == 40);
+	static_assert(offsetof(GscExport23, cseg_offset) == 32);
+
+	struct GscExport24
+	{
+		uint64_t name;
+		uint64_t name_space;
+		uint64_t full_name_space;
+		uint32_t checksum;
+		uint32_t cseg_offset;
+		uint8_t param_count;
+		uint8_t flags;
+	};
+	static_assert(sizeof(GscExport24) == 40);
+	static_assert(offsetof(GscExport24, cseg_offset) == 28);
+
 	struct GscExport
 	{
 		uint64_t name;
 		uint64_t name_space;
 		uint64_t full_name_space;
-		uint64_t unk18;
 		uint32_t cseg_offset;
 		uint8_t param_count;
 		uint8_t flags;
-		uint16_t pad;
 	};
-	static_assert(sizeof(GscExport) == 40);
-	static_assert(offsetof(GscExport, cseg_offset) == 32);
+
+	struct game_layout
+	{
+		uint64_t gsc_magic;
+		game::XAssetType gsc_asset_type;
+		const char* acts_target;
+		bool compact_exports;
+		const char* compiled_dir;
+		uint32_t client_next_snapshot_time;
+		uint32_t game_state_agent_count;
+	};
+
+	constexpr game_layout jup_layout{ 0x00000A0D4353478Bull, static_cast<game::XAssetType>(69), "-g mwiii", false, "neura/custom_scripts/compiled", 0x64F0, 0x4B32 };
+	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), "-g bo6 -p bo6", true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
+
+	const game_layout* layout = &jup_layout;
 
 	struct GscObjAsset
 	{
@@ -198,8 +237,6 @@ namespace patches
 		return true;
 	}
 
-	constexpr uint64_t gscc_magic = 0x00000A0D4353478Bull;
-
 	bool extract_resource(int id, const std::string& out_path)
 	{
 		const auto self = utils::nt::library::get_by_address(reinterpret_cast<void*>(&extract_resource));
@@ -264,7 +301,7 @@ namespace patches
 		const auto tools_dir = std::filesystem::absolute("neura/tools", ec).string();
 
 		std::string cmd = "\"" + acts_abs + "\" gscc \"" + source_abs + "\" -o \"" +
-			out_abs_no_ext + "\" -g mwiii --name \"" + asset_name + "\"";
+			out_abs_no_ext + "\" " + layout->acts_target + " --name \"" + asset_name + "\"";
 
 		SECURITY_ATTRIBUTES sa{};
 		sa.nLength = sizeof(sa);
@@ -335,7 +372,7 @@ namespace patches
 	void place_custom_gsc(std::string data, const std::string& display_name)
 	{
 		if (data.size() < 0x60 ||
-			*reinterpret_cast<const uint64_t*>(data.data()) != gscc_magic)
+			*reinterpret_cast<const uint64_t*>(data.data()) != layout->gsc_magic)
 		{
 			return;
 		}
@@ -468,7 +505,7 @@ namespace patches
 			return;
 		}
 
-		const auto compiled_dir = std::string("neura/custom_scripts/compiled");
+		const auto compiled_dir = std::string(layout->compiled_dir);
 		utils::io::create_directory(compiled_dir);
 
 		const auto custom_files = utils::io::list_files(custom_dir);
@@ -565,11 +602,9 @@ namespace patches
 
 	bool probing_gsc_includes = false;
 
-	constexpr auto ASSET_TYPE_GSCOBJ = static_cast<game::XAssetType>(69);
-
 	GscObjAsset* find_gsc_obj(const std::uint64_t name)
 	{
-		const auto header = game::DB_FindXAssetHeader_IW9(ASSET_TYPE_GSCOBJ, name, 0);
+		const auto header = game::DB_FindXAssetHeader_IW9(layout->gsc_asset_type, name, 0);
 		return reinterpret_cast<GscObjAsset*>(header.scriptfile);
 	}
 
@@ -589,6 +624,20 @@ namespace patches
 		return kind >= 8 && kind <= 0xB;
 	}
 
+	GscExport read_export(const GscObj23* obj, const uint16_t index)
+	{
+		const auto* entry = reinterpret_cast<const uint8_t*>(obj) + obj->export_offset;
+
+		if (layout->compact_exports)
+		{
+			const auto& e = reinterpret_cast<const GscExport24*>(entry)[index];
+			return { e.name, e.name_space, e.full_name_space, e.cseg_offset, e.param_count, e.flags };
+		}
+
+		const auto& e = reinterpret_cast<const GscExport23*>(entry)[index];
+		return { e.name, e.name_space, e.full_name_space, e.cseg_offset, e.param_count, e.flags };
+	}
+
 	std::unordered_set<uint64_t> custom_gsc_export_names;
 
 	void rebuild_custom_gsc_export_names()
@@ -598,19 +647,16 @@ namespace patches
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
 			const auto* obj = script.asset->buffer;
-			if (obj->export_offset + obj->export_count * sizeof(GscExport) > script.asset->len)
+			if (obj->export_offset + obj->export_count * sizeof(GscExport23) > script.asset->len)
 			{
 				printf("[gsc] custom script %llx has bogus export table, its exports are unchecked\n",
 					script.asset->name);
 				continue;
 			}
 
-			const auto* exports = reinterpret_cast<const GscExport*>(
-				reinterpret_cast<const uint8_t*>(obj) + obj->export_offset);
-
 			for (uint16_t i = 0; i < obj->export_count; ++i)
 			{
-				custom_gsc_export_names.insert(exports[i].name);
+				custom_gsc_export_names.insert(read_export(obj, i).name);
 			}
 		}
 	}
@@ -637,15 +683,12 @@ namespace patches
 
 	bool gsc_obj_exports_import(const GscObj23* obj, const GscImport& import)
 	{
-		const auto* exports = reinterpret_cast<const GscExport*>(
-			reinterpret_cast<const uint8_t*>(obj) + obj->export_offset);
-
 		const auto full_namespace = (import.flags & gsc_import_full_namespace) != 0;
 		const auto is_method = (import.flags & 0xF) == gsc_import_kind_method;
 
 		for (uint16_t i = 0; i < obj->export_count; ++i)
 		{
-			const auto& entry = exports[i];
+			const auto entry = read_export(obj, i);
 			if (entry.name != import.name)
 			{
 				continue;
@@ -764,7 +807,7 @@ namespace patches
 		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(
 			type, name, a3, createDefault);
 
-		if (type != ASSET_TYPE_GSCOBJ)
+		if (type != layout->gsc_asset_type)
 		{
 			return asset_header;
 		}
@@ -779,7 +822,7 @@ namespace patches
 		auto* miss_asset = reinterpret_cast<GscObjAsset*>(asset_header);
 		if ((!miss_asset || !miss_asset->buffer) && !probing_gsc_includes)
 		{
-			printf("type69 miss: %llx\n", masked);
+			printf("gscobj miss: %llx\n", masked);
 		}
 
 		if (miss_asset && miss_asset->buffer)
@@ -830,18 +873,16 @@ namespace patches
 		probing_gsc_includes = true;
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
-			const auto* buffer = reinterpret_cast<const uint8_t*>(script.asset->buffer);
-			const auto include_count = *reinterpret_cast<const uint16_t*>(buffer + 0x20);
-			const auto include_offset = *reinterpret_cast<const uint32_t*>(buffer + 0x50);
-
-			if (include_offset + include_count * sizeof(uint64_t) > script.asset->len)
+			const auto* obj = script.asset->buffer;
+			if (obj->include_table + obj->includes_count * sizeof(uint64_t) > script.asset->len)
 			{
 				deps_ok = false;
 				continue;
 			}
 
-			const auto* includes = reinterpret_cast<const uint64_t*>(buffer + include_offset);
-			for (uint16_t i = 0; i < include_count; ++i)
+			const auto* includes = reinterpret_cast<const uint64_t*>(
+				reinterpret_cast<const uint8_t*>(obj) + obj->include_table);
+			for (uint16_t i = 0; i < obj->includes_count; ++i)
 			{
 				const auto* dep = find_gsc_obj(includes[i]);
 				if (!dep || !dep->buffer)
@@ -900,6 +941,7 @@ namespace patches
 	{
 		const char* prefix;
 		unsigned int id;
+		std::uint64_t name_hash = 0;
 		std::atomic<unsigned int> active{ 0 };
 		unsigned int next = 0;
 		char text[4][256] = {};
@@ -940,30 +982,73 @@ namespace patches
 		{ "MP/NEURA_STR16_",	841 },
 	};
 
+	constexpr int ncs_localized_string = 7;
+
+	custom_text_slot* capture_custom_text(const char* string)
+	{
+		for (auto& slot : custom_text_slots)
+		{
+			if (const auto* found = std::strstr(string, slot.prefix))
+			{
+				slot.write(found + std::strlen(slot.prefix));
+				return &slot;
+			}
+		}
+
+		return nullptr;
+	}
+
 	utils::hook::detour NetConstStrings_GetIndexPlusOneFromName_hook;
 	bool NetConstStrings_GetIndexPlusOneFromName(int type, const char* string, unsigned int* outIndex)
 	{
 		const bool res = NetConstStrings_GetIndexPlusOneFromName_hook.invoke<bool>(type, string, outIndex);
 
-		for (auto& slot : custom_text_slots)
+		if (const auto* slot = capture_custom_text(string))
 		{
-			const auto* found = strstr(string, slot.prefix);
-			if (!found)
-				continue;
-
-			slot.write(found + strlen(slot.prefix));
-			*outIndex = slot.id;
+			*outIndex = slot->id;
 			return true;
 		}
 
 		return res;
 	}
 
+	// T10 settext hashes its string before the NetConstStrings lookup, so the text is captured at that hash
+	void* settext_name_hash_call{};
+	std::uint64_t(*settext_name_hash)(const char* name){};
+
+	std::uint64_t settext_name_hash_stub(const char* name)
+	{
+		if (const auto* slot = capture_custom_text(name))
+		{
+			return slot->name_hash;
+		}
+
+		return settext_name_hash(name);
+	}
+
+	utils::hook::detour NetConstStrings_GetIndexPlusOneFromHash_hook;
+	bool NetConstStrings_GetIndexPlusOneFromHash(int type, std::uint64_t hash, unsigned int* outIndex)
+	{
+		if (type == ncs_localized_string)
+		{
+			for (const auto& slot : custom_text_slots)
+			{
+				if (hash == slot.name_hash)
+				{
+					*outIndex = slot.id;
+					return true;
+				}
+			}
+		}
+
+		return NetConstStrings_GetIndexPlusOneFromHash_hook.invoke<bool>(type, hash, outIndex);
+	}
+
 	utils::hook::detour NetConstStrings_GetNameFromIndexPlusOne_hook;
 	bool NetConstStrings_GetNameFromIndexPlusOne(int type, const unsigned int index, const char** outName)
 	{
 		const bool res = NetConstStrings_GetNameFromIndexPlusOne_hook.invoke<bool>(type, index, outName);
-		if (!res || type != 7)
+		if (type != ncs_localized_string)
 			return res;
 
 		for (auto& slot : custom_text_slots)
@@ -971,63 +1056,106 @@ namespace patches
 			if (index == slot.id)
 			{
 				*outName = slot.read();
-				break;
+				return true;
 			}
 		}
 
 		return res;
 	}
 
-	std::unordered_map<std::string, uint64_t> cached_names;
-
-	utils::hook::detour Scr_PeekXHashDvar_hook;
-	uint64_t* Scr_PeekXHashDvar_stub(uint64_t* a1, __int64 scr_context, unsigned int index)
+	void hook_custom_text()
 	{
-		if (index < *(uint32_t*)(scr_context + 49812))
+		if (game::NetConstStrings_GetNameFromIndexPlusOne)
 		{
-			auto v6 = *(uint64_t*)(scr_context + 49800) - 16LL * index;
-			char variable_type = *(char*)(v6 + 8);
-
-			if (variable_type == 10)
-			{
-				*a1 = *(uint64_t*)v6;
-				return a1;
-			}
-
-			if (variable_type == 2)
-			{
-				auto dvar_name_raw = std::string(game::Scr_GetString((game::scrContext_t*)scr_context, 0));
-				if (cached_names.contains(dvar_name_raw))
-				{
-					*a1 = cached_names[dvar_name_raw];
-					return a1;
-				}
-
-				auto hash = dvar_name_raw.starts_with("hash_")
-					? std::strtoull(dvar_name_raw.c_str() + 5, nullptr, 16)
-					: game::iw9::hash_dvar(dvar_name_raw);
-				printf("caching dvar -> hash for \"%s\" (%llx)\n", dvar_name_raw.data(), hash);
-				cached_names.insert_or_assign(dvar_name_raw, hash);
-
-				*a1 = hash;
-				return a1;
-			}
+			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
 		}
 
-		return Scr_PeekXHashDvar_hook.invoke<uint64_t*>(a1, scr_context, index);
+		if (game::NetConstStrings_GetIndexPlusOneFromName)
+		{
+			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName);
+		}
+
+		if (game::NetConstStrings_GetIndexPlusOneFromHash && settext_name_hash_call)
+		{
+			for (auto& slot : custom_text_slots)
+			{
+				slot.name_hash = game::iw9::hash_asset(slot.prefix);
+			}
+
+			settext_name_hash = utils::hook::extract<decltype(settext_name_hash)>(static_cast<std::uint8_t*>(settext_name_hash_call) + 1);
+			utils::hook::call(settext_name_hash_call, settext_name_hash_stub);
+			NetConstStrings_GetIndexPlusOneFromHash_hook.create(game::NetConstStrings_GetIndexPlusOneFromHash, NetConstStrings_GetIndexPlusOneFromHash);
+		}
+	}
+
+	std::unordered_map<std::string, uint64_t> cached_names;
+
+	std::optional<uint64_t> peek_dvar_hash(game::scrContext_t* context, const unsigned int index)
+	{
+		const auto* value = gsc_builtins::get_param(context, index);
+		if (!value)
+		{
+			return {};
+		}
+
+		switch (gsc_builtins::get_type(*value))
+		{
+		case gsc_builtins::value_type::dvar_hash:
+			return value->u.hashValue;
+		case gsc_builtins::value_type::string:
+			break;
+		default:
+			return {};
+		}
+
+		const std::string dvar_name = game::Scr_GetString(context, index);
+		if (const auto cached = cached_names.find(dvar_name); cached != cached_names.end())
+		{
+			return cached->second;
+		}
+
+		const auto hash = dvar_name.starts_with("hash_")
+			? std::strtoull(dvar_name.c_str() + 5, nullptr, 16)
+			: game::iw9::hash_dvar(dvar_name);
+		printf("caching dvar -> hash for \"%s\" (%llx)\n", dvar_name.data(), hash);
+		cached_names.insert_or_assign(dvar_name, hash);
+		return hash;
+	}
+
+	utils::hook::detour Scr_PeekXHashDvar_hook;
+	uint64_t* Scr_PeekXHashDvar_stub(uint64_t* out, game::scrContext_t* context, unsigned int index)
+	{
+		if (const auto hash = peek_dvar_hash(context, index))
+		{
+			*out = *hash;
+			return out;
+		}
+
+		return Scr_PeekXHashDvar_hook.invoke<uint64_t*>(out, context, index);
+	}
+
+	uint64_t* Scr_PeekXHashDvar_stub_t10(game::scrContext_t* context, uint64_t* out, unsigned int index)
+	{
+		if (const auto hash = peek_dvar_hash(context, index))
+		{
+			*out = *hash;
+			return out;
+		}
+
+		return Scr_PeekXHashDvar_hook.invoke<uint64_t*>(context, out, index);
 	}
 
 	constexpr uint16_t min_agent_slots = 48;
 
 	utils::hook::detour sv_agent_setup_agent_count_hook;
-	__int64 sv_agent_setup_agent_count_stub(char* gametype)
+	__int64 sv_agent_setup_agent_count_stub(const std::uintptr_t gametype)
 	{
 		auto count = static_cast<uint16_t>(sv_agent_setup_agent_count_hook.invoke<__int64>(gametype));
 		if (count < min_agent_slots)
 		{
 			count = min_agent_slots;
 			*reinterpret_cast<uint16_t*>(
-				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + 0x4B32) = count;
+				reinterpret_cast<uint8_t*>(game::GameStateInfo_Get()) + layout->game_state_agent_count) = count;
 		}
 
 		return count;
@@ -1041,26 +1169,24 @@ namespace patches
 		const auto ret = sv_snapshot_send_message_hook.invoke<int>(client, serverTime, packetTime, a4, a5, msg);
 		const auto delay = sv_snapshot_delay_dvar ? sv_snapshot_delay_dvar->current.integer : 0;
 		if (delay > 0)
-			*reinterpret_cast<int*>(static_cast<char*>(client) + 0x64F0) += delay;
+			*reinterpret_cast<int*>(static_cast<char*>(client) + layout->client_next_snapshot_time) += delay;
 		return ret;
 	}
 
 	std::string describe_script_offset(const GscObj23* obj, const std::uint32_t offset)
 	{
-		const auto* exports = reinterpret_cast<const GscExport*>(
-			reinterpret_cast<const std::uint8_t*>(obj) + obj->export_offset);
-
-		const GscExport* best = nullptr;
+		std::optional<GscExport> best;
 		for (std::uint16_t i = 0; i < obj->export_count; ++i)
 		{
-			if (exports[i].cseg_offset > offset)
+			const auto entry = read_export(obj, i);
+			if (entry.cseg_offset > offset)
 			{
 				continue;
 			}
 
-			if (!best || exports[i].cseg_offset > best->cseg_offset)
+			if (!best || entry.cseg_offset > best->cseg_offset)
 			{
-				best = &exports[i];
+				best = entry;
 			}
 		}
 
@@ -1110,6 +1236,56 @@ namespace patches
 
 		void find_signatures(memory::signature_store& batch) override
 		{
+			static const auto& game_ = identification::game::get_target_game().client_name;
+
+			batch.add(SETUP_POINTER(gsc_script_memory_pages),
+				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
+				SETUP_MOD(add(7).rip()));
+
+			batch.add(SETUP_POINTER(gsc_script_memory_base),
+				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
+				SETUP_MOD(add(19).rip()));
+
+			batch.add(SETUP_POINTER(game::MSG_WriteBits),
+				"44 8B 49 28 45 8B D8 8B 41 18 45 03 C8 C1 E0 03 4C 8B D1 44 3B C8 7E 04 C6 01 01 C3");
+
+			if (game_ == "t10-mod"s)
+			{
+				layout = &t10_layout;
+
+				batch.add(SETUP_POINTER(GameMessageVA_Stub),
+					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF");
+
+				batch.add(SETUP_POINTER(game::Core_strcpy_va),
+					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF",
+					GRAB_CALL);
+
+				// other loaders detour this prologue before we scan
+				batch.add(SETUP_POINTER(game::G_MainMP_ShutdownGame),
+					"E8 ? ? ? ? 40 0F B6 CF E8 ? ? ? ? 65 48 8B 04 25 58 00 00 00", SETUP_MOD(add(10).rip()));
+
+				batch.add(SETUP_POINTER(game::DB_GetRawBuffer),
+					"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 90 00 00 00 "
+					"48 8B EA 48 8B F9 BA 00 00 02 00 48 8D 4C 24 20 41 8B D8 E8 ? ? ? ? 8B 77 10");
+
+				batch.add(SETUP_POINTER(game::Scr_PeekXHashDvar),
+					"48 8D 59 30 48 8B F9 48 8B CB 48 8D 54 24 40 45 33 C0 E8 ? ? ? ? 48 8B 4C 24 40 E8",
+					SETUP_MOD(add(19).rip()));
+
+				batch.add(SETUP_POINTER(game::Scr_GetString),
+					"48 83 EC 38 44 8B C2 45 33 C9 48 8B 91 ? ? ? ? 48 8D 4C 24 40 44 88 4C 24 20 E8 ? ? ? ? "
+					"8B 4C 24 40 48 83 C4 38 E9");
+
+				batch.add(SETUP_POINTER(game::SV_SnapshotMP_SendMessageToClient),
+					"48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D AC 24 ? ? ? ? "
+					"B8 A0 00 01 00");
+
+				batch.add(SETUP_POINTER(settext_name_hash_call),
+					"48 8B 3D ? ? ? ? B2 01 48 8B 07 48 8B 58 18 E8 ? ? ? ? 4C 8D 86 94 00 00 00",
+					SETUP_MOD(add(16)));
+				return;
+			}
+
 			batch.add(SETUP_POINTER(GameMessageVA_Stub),
 				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83");
 
@@ -1134,17 +1310,6 @@ namespace patches
 
 			batch.add(SETUP_POINTER(game::Scr_GetString), "48 83 EC ? 44 8B C2 48 8B D1 48 ? ? ? ? E8 ? ? ? ? 8B 08 E8");
 
-			batch.add(SETUP_POINTER(gsc_script_memory_pages),
-				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
-				SETUP_MOD(add(7).rip()));
-
-			batch.add(SETUP_POINTER(gsc_script_memory_base),
-				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
-				SETUP_MOD(add(19).rip()));
-
-			batch.add(SETUP_POINTER(game::MSG_WriteBits),
-				"44 8B 49 28 45 8B D8 8B 41 18 45 03 C8 C1 E0 03 4C 8B D1 44 3B C8 7E 04 C6 01 01 C3");
-
 			batch.add(SETUP_POINTER(game::SV_SnapshotMP_SendMessageToClient),
 				"48 89 5C 24 10 48 89 6C 24 18 56 57 41 54 41 56 41 57 B8 70 00 01 00");
 		}
@@ -1155,8 +1320,7 @@ namespace patches
 
 			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
 
-			NetConstStrings_GetIndexPlusOneFromName_hook.create(game::NetConstStrings_GetIndexPlusOneFromName, NetConstStrings_GetIndexPlusOneFromName);
-			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
+			hook_custom_text();
 
 			scheduler::once([]
 			{
@@ -1168,7 +1332,12 @@ namespace patches
 			}, scheduler::main);
 
 			if (game::Scr_PeekXHashDvar)
-				Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
+			{
+				if (game_ == "t10-mod"s)
+					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub_t10);
+				else
+					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
+			}
 
 			db_get_raw_buffer_hook.create(game::DB_GetRawBuffer, db_get_raw_buffer_stub_iw9);
 
