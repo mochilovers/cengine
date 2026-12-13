@@ -53,6 +53,7 @@ namespace game
 	WEAK XAssetHeader(*DB_FindXAssetHeader)(XAssetType type, const char* name, int createDefault) = nullptr;
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_IW9)(XAssetType type, std::uint64_t name, int createDefault) = nullptr;
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_impl)(XAssetType type, std::uint64_t name, int a3, int createDefault) = nullptr;
+	WEAK void(*DB_LoadFastfiles)(const XZoneInfo* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
 
 	WEAK int(*DB_IsXAssetDefault)(XAssetType type, const char* name) = nullptr;
 	WEAK int(*DB_XAssetExists)(XAssetType type, const char* name) = nullptr;

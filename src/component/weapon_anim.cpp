@@ -446,7 +446,7 @@ namespace weapon_anim
 				SETUP_MOD(add(12)));
 
 			batch.add("weapon_anim::DB_GetXAssetNameHash", reinterpret_cast<void**>(&DB_GetXAssetNameHash),
-				"48 63 C1 48 8D 0D ? ? ? ? 48 8D 04 40 48 03 C0 48 8B 04 C1 48 8B CA FF E0");
+				"48 63 C1 48 8D 0D ? ? ? ? 48 8D 04 40 48 03 C0 48 8B 04 C1 48 8B CA 48 FF E0");
 
 			batch.add("weapon_anim::weapon_memcmp", reinterpret_cast<void**>(&weapon_memcmp),
 				"41 B8 50 00 00 00 48 8B CB C5 F8 77 E8 ? ? ? ? 85 C0 0F 94 C2 40 0F B6 C6",

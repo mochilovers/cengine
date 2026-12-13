@@ -163,11 +163,10 @@ namespace
 
 				auto* system_parameters_info = utils::nt::library{}.get_iat_entry("user32.dll", "SystemParametersInfoA");
 				if (!system_parameters_info)
-				{
 					MSG_BOX_ERROR("could not find import SystemParametersInfoA");
-				}
 				else
-					printf("setup SystemParametersInfoA hook\n");
+					printf("SystemParametersInfoA hooked\n");
+
 				utils::hook::set(system_parameters_info, system_parameters_info_a);
 
 				if (!component_loader::post_load())

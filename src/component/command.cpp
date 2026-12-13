@@ -41,7 +41,6 @@ namespace command
 		{
 			if (text.size() + 2 > cbuf_text_size)
 			{
-				printf("command too long (%zu chars)\n", text.size());
 				return;
 			}
 
@@ -294,7 +293,6 @@ namespace command
 
 			if (!can_execute_commands())
 			{
-				printf("console input disabled: command executor signatures missing\n");
 				return false;
 			}
 
@@ -318,9 +316,6 @@ namespace command
 
 		void main_handler()
 		{
-#ifdef _DEBUG
-			printf("main_handler\n");
-#endif
 			const auto command = utils::string::to_lower(game::Cmd_Argv(0));
 			if (handlers.find(command) != handlers.end())
 			{
@@ -345,6 +340,16 @@ namespace command
 			add_raw(name, main_handler);
 
 		handlers[command] = callback;
+	}
+
+	void execute(const std::string& command)
+	{
+		if (!cbuf_text)
+		{
+			return;
+		}
+
+		cbuf_add_text(prepare_command(command));
 	}
 
 	class component final : public component_interface

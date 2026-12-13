@@ -68,7 +68,7 @@ namespace bots
 				}
 			}
 
-			printf("loaded %d custom bot names\n", static_cast<int>(bot_names.size()));
+			printf("loaded %d bot names\n", static_cast<int>(bot_names.size()));
 		}
 
 		bool resolve_client_layout()
@@ -213,7 +213,6 @@ namespace bots
 			if (const auto custom = pick_bot_name())
 			{
 				strncpy_s(out, out_size, custom, _TRUNCATE);
-				printf("bots: name request rows %d-%d -> %s\n", first_row, last_row, out);
 				return out;
 			}
 
@@ -284,11 +283,7 @@ namespace bots
 
 		void post_unpack() override
 		{
-			if (!resolve_client_layout())
-			{
-				printf("bots: client layout unresolved, name dedupe against connected clients disabled\n");
-			}
-
+			auto _ = resolve_client_layout(); // lol
 			load_bot_data();
 
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);

@@ -172,7 +172,7 @@ namespace patches
 		const auto pages = *gsc_script_memory_pages;
 		if (base == 0 || pages == 0)
 		{
-			printf("gsc region: script memory not initialized (base=%p pages=%u)\n",
+			printf("[gsc] script memory not initialized (base=%p pages=%u)\n",
 				reinterpret_cast<void*>(base), pages);
 			return false;
 		}
@@ -186,7 +186,7 @@ namespace patches
 			const auto err = GetLastError();
 			MEMORY_BASIC_INFORMATION mbi{};
 			VirtualQuery(custom_region_base, &mbi, sizeof(mbi));
-			printf("gsc region: VirtualAlloc(COMMIT) failed at %p err=%lu "
+			printf("[gsc] VirtualAlloc(COMMIT) failed at %p err=%lu "
 				"(State=0x%lx Protect=0x%lx AllocationBase=%p)\n",
 				custom_region_base, err,
 				mbi.State, mbi.Protect, mbi.AllocationBase);
@@ -230,11 +230,11 @@ namespace patches
 
 		if (!utils::io::write_file(out_path, std::string(static_cast<const char*>(ptr), res_size)))
 		{
-			printf("gsc: failed to write %s\n", out_path.data());
+			printf("[gsc] failed to write %s\n", out_path.data());
 			return false;
 		}
 
-		//printf("gsc: extracted %s (%u bytes)\n", out_path.data(), res_size);
+		//printf("[gsc] extracted %s (%u bytes)\n", out_path.data(), res_size);
 		return true;
 	}
 
@@ -275,7 +275,7 @@ namespace patches
 		HANDLE write_pipe = nullptr;
 		if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
 		{
-			printf("gsc: CreatePipe failed (%lu)\n", GetLastError());
+			printf("[gsc] CreatePipe failed (%lu)\n", GetLastError());
 			return -1;
 		}
 
@@ -296,7 +296,7 @@ namespace patches
 
 		if (!spawned)
 		{
-			printf("gsc: CreateProcessA failed for acts (%lu)\n", GetLastError());
+			printf("[gsc] CreateProcessA failed for acts (%lu)\n", GetLastError());
 			CloseHandle(read_pipe);
 			CloseHandle(write_pipe);
 			return -1;
@@ -421,7 +421,7 @@ namespace patches
 			return;
 		}
 
-		printf("gsc: compiling %zu script(s)\n", pending.size());
+		printf("[gsc] compiling %zu script(s)\n", pending.size());
 
 		const auto worker_count = std::min<size_t>(pending.size(),
 			std::max<unsigned>(1, std::thread::hardware_concurrency()));
@@ -441,7 +441,7 @@ namespace patches
 					}
 
 					auto* job = pending[index];
-					printf("gsc: compiling %s.gsc\n", job->stem.data());
+					printf("[gsc] compiling %s.gsc\n", job->stem.data());
 					job->exit_code = run_acts_compile(job->source_abs, job->cache_no_ext,
 						"custom_scripts/" + job->stem + ".gsc", job->acts_output);
 				}
@@ -458,7 +458,7 @@ namespace patches
 	{
 		if (!ensure_custom_region())
 		{
-			printf("gsc: custom region unavailable, skipping all custom scripts\n");
+			printf("[gsc] custom region unavailable, skipping all custom scripts\n");
 			return;
 		}
 
@@ -519,7 +519,7 @@ namespace patches
 			const auto stem = utils::string::to_lower(entry.stem().string());
 			if (precompiled_stems.contains(stem))
 			{
-				printf("gsc: %s.gsc skipped, precompiled %s.gscc present\n", stem.data(), stem.data());
+				printf("[gsc] %s.gsc skipped, precompiled %s.gscc present\n", stem.data(), stem.data());
 				continue;
 			}
 
@@ -547,7 +547,7 @@ namespace patches
 			std::error_code cec;
 			if (job.exit_code != 0 || !std::filesystem::exists(job.cache_path, cec))
 			{
-				printf("gsc: compile FAILED for %s.gsc\n", job.stem.data());
+				printf("[gsc] compile FAILED for %s.gsc\n", job.stem.data());
 				std::filesystem::remove(job.cache_path, cec);
 				continue;
 			}
@@ -600,7 +600,7 @@ namespace patches
 			const auto* obj = script.asset->buffer;
 			if (obj->export_offset + obj->export_count * sizeof(GscExport) > script.asset->len)
 			{
-				printf("gsc: custom script %llx has bogus export table, its exports are unchecked\n",
+				printf("[gsc] custom script %llx has bogus export table, its exports are unchecked\n",
 					script.asset->name);
 				continue;
 			}
@@ -753,7 +753,7 @@ namespace patches
 	void print_gsc_import_report(const GscObjAsset& asset, const gsc_import_report& report)
 	{
 		const auto flags = asset.buffer->flags;
-		printf("gsc: %llx imports=%u unresolved=%u builtins=%u flags=%04x forcelink=%s\n",
+		printf("[gsc] %llx imports=%u unresolved=%u builtins=%u flags=%04x forcelink=%s\n",
 			asset.name, asset.buffer->imports_count, report.unresolved, report.builtins,
 			flags, (flags & gsc_obj_force_link) ? "yes" : "no");
 	}

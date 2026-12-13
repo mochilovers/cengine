@@ -1089,6 +1089,15 @@ namespace game
 	};
 	*/
 
+	struct XZoneInfo
+	{
+		const char* name;
+		std::uint64_t allocFlags;
+		std::uint32_t unknown10;
+		std::uint32_t unknown14;
+	};
+	static_assert(sizeof(XZoneInfo) == 0x18);
+
 	struct CmdArgs
 	{
 		int nesting;
