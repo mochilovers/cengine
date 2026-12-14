@@ -146,7 +146,7 @@ namespace patches
 	};
 
 	constexpr game_layout jup_layout{ 0x00000A0D4353478Bull, static_cast<game::XAssetType>(69), "-g mwiii", false, "neura/custom_scripts/compiled", 0x64F0, 0x4B32 };
-	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), "-g bo6 -p bo6", true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
+	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), "-g bo6 -p bo6 -DBO6", true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
 
 	const game_layout* layout = &jup_layout;
 
