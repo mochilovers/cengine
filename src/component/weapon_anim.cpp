@@ -525,6 +525,11 @@ namespace weapon_anim
 		void find_signatures(memory::signature_store& batch) override
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
+			if (game_ == "sat-mod"s)
+			{
+				return;
+			}
+
 			if (game_ == "t10-mod"s)
 			{
 				backend = &t10_backend;

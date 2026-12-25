@@ -32,25 +32,30 @@ namespace command
 			return game::GScr_EndLobby && game::GScr_EndLobby_cbuf_text_strlen && game::GScr_EndLobby_cbuf_text_memcpy;
 		}
 
-		void redirect_end_lobby_text()
-		{
-			cbuf_text = static_cast<char*>(utils::hook::get_memory_near(game::GScr_EndLobby_cbuf_text_strlen, cbuf_text_size));
-			utils::hook::inject(game::GScr_EndLobby_cbuf_text_strlen, cbuf_text);
-			utils::hook::inject(game::GScr_EndLobby_cbuf_text_memcpy, cbuf_text);
-		}
-
 		void cbuf_add_text(const std::string& text)
 		{
-			if (text.size() + 2 > cbuf_text_size)
+			if (!can_execute_commands() || text.size() + 2 > cbuf_text_size)
 			{
 				return;
+			}
+
+			if (!cbuf_text)
+			{
+				cbuf_text = static_cast<char*>(utils::hook::get_memory_near(game::GScr_EndLobby_cbuf_text_strlen, game::GScr_EndLobby_cbuf_text_memcpy, cbuf_text_size));
 			}
 
 			std::memcpy(cbuf_text, text.data(), text.size());
 			cbuf_text[text.size()] = '\n';
 			cbuf_text[text.size() + 1] = '\0';
 
+			// the text goes back afterwards, scripts and other loaders run GScr_EndLobby with the engine's own string
+			const auto* strlen_text = utils::hook::extract<const char*>(game::GScr_EndLobby_cbuf_text_strlen);
+			const auto* memcpy_text = utils::hook::extract<const char*>(game::GScr_EndLobby_cbuf_text_memcpy);
+			utils::hook::inject(game::GScr_EndLobby_cbuf_text_strlen, cbuf_text);
+			utils::hook::inject(game::GScr_EndLobby_cbuf_text_memcpy, cbuf_text);
 			game::GScr_EndLobby(nullptr);
+			utils::hook::inject(game::GScr_EndLobby_cbuf_text_strlen, strlen_text);
+			utils::hook::inject(game::GScr_EndLobby_cbuf_text_memcpy, memcpy_text);
 		}
 
 		std::vector<std::string> split_commands(const std::string& line)
@@ -356,11 +361,6 @@ namespace command
 
 	void execute(const std::string& command)
 	{
-		if (!cbuf_text)
-		{
-			return;
-		}
-
 		cbuf_add_text(prepare_command(command));
 	}
 
@@ -371,7 +371,7 @@ namespace command
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s)
+			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
 			{
 				batch.add(SETUP_POINTER(game::SV_CmdsMP_RequestMapRestart),
 					"48 89 5C 24 20 55 56 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? "
@@ -385,7 +385,20 @@ namespace command
 					SETUP_MOD(add(3).rip()));
 
 				batch.add(SETUP_POINTER(game::GScr_EndLobby), "4C 8B DC 55 53 57 48 8B EC 48 83 EC ? 48 8B 1D");
+			}
 
+			if (game_ == "sat-mod"s)
+			{
+				static constexpr auto end_lobby_cbuf_text =
+					"B9 24 00 00 00 E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B ? 48 63 83 ? ? ? ? 44 8D ? ? 44 3B 83 ? ? ? ? 7D ? "
+					"44 8D ? 01 4D 63 C0 48 8D 0C 03 48 8D 15 ? ? ? ? E8 ? ? ? ? 01 ? ? ? ? ? B9 24 00 00 00 48 83 C4 ? 5F 5B 5D E9";
+				batch.add(SETUP_POINTER(game::GScr_EndLobby_cbuf_text_strlen), end_lobby_cbuf_text, SETUP_MOD(add(13)));
+				batch.add(SETUP_POINTER(game::GScr_EndLobby_cbuf_text_memcpy), end_lobby_cbuf_text, SETUP_MOD(add(58)));
+				return;
+			}
+
+			if (game_ == "t10-mod"s)
+			{
 				static constexpr auto end_lobby_cbuf_text =
 					"B9 25 00 00 00 E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B ? 48 63 83 ? ? ? ? 44 8D ? ? 44 3B 83 ? ? ? ? 7D ? "
 					"44 8D ? 01 4D 63 C0 48 8D 0C 03 48 8D 15 ? ? ? ? E8 ? ? ? ? 01 ? ? ? ? ? B9 25 00 00 00 48 83 C4 ? 5F 5B 5D E9";
@@ -432,7 +445,6 @@ namespace command
 
 			if (start_console_reader())
 			{
-				redirect_end_lobby_text();
 				scheduler::loop(execute_console_input, scheduler::main);
 			}
 		}

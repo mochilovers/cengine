@@ -42,6 +42,7 @@ namespace game
 		game::DvarLimits* domain, const char* description) = nullptr;
 	WEAK void (*Dvar_SetBool_Internal_IW8)(dvar_t* dvar, bool value) = nullptr;
 	WEAK void (*Dvar_SetBool_Internal_IW9)(dvar_t_IW9* dvar, bool value, int unk) = nullptr;
+	WEAK void (*Dvar_SetStringFromSource_IW9)(dvar_t_IW9* dvar, const char* value, int source) = nullptr;
 
 	// DB
 	WEAK void(*DB_AllocXZoneMemory)(std::uint64_t* block_size, const char* file_name, game::XZoneMemory* zone_mem, game::XBlock* archive_blocks) = nullptr;
@@ -54,6 +55,7 @@ namespace game
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_IW9)(XAssetType type, std::uint64_t name, int createDefault) = nullptr;
 	WEAK XAssetHeader_IW9(*DB_FindXAssetHeader_impl)(XAssetType type, std::uint64_t name, int a3, int createDefault) = nullptr;
 	WEAK void(*DB_LoadFastfiles)(const XZoneInfo* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
+	WEAK void(*DB_LoadFastfiles_T10)(const XZoneInfo_T10* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
 
 	WEAK int(*DB_IsXAssetDefault)(XAssetType type, std::uint64_t name) = nullptr;
 	WEAK int(*DB_XAssetExists)(XAssetType type, const char* name) = nullptr;
@@ -93,6 +95,7 @@ namespace game
 	WEAK void(*Scr_SetThreadPosition)(game::scrContext_t* scr_context, int val) = nullptr;
 	WEAK void(*Scr_EmitFunction)()  = nullptr;
 	WEAK int(*ScrLinker_Link)(void*, uint64_t, bool) = nullptr;
+	WEAK scrContext_t** scr_server_context = nullptr;
 	WEAK __int64(*Scr_LinkedForcedIncludes)(game::scrContext_t* scr_context, bool errors_are_fatal) = nullptr;
 	WEAK __int64(*SV_AgentSetupAgentCount)(std::uintptr_t gametype) = nullptr;
 

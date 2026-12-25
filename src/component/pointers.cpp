@@ -17,6 +17,12 @@ public:
 			return;
 		}
 
+		if (game_ == "sat-mod"s)
+		{
+			find_sat_signatures(batch);
+			return;
+		}
+
 		batch.add(SETUP_POINTER(game::Com_Error),
 			"48 89 54 24 10 4C 89 44 24 18 4C 89 4C 24 20 53 48 83 EC 30 4C 8B CA 48 8D 44 24 50 BA");
 
@@ -108,6 +114,8 @@ private:
 		batch.add(SETUP_POINTER(game::Dvar_RegisterVariant_IW9),
 			"4C 8D 4C 24 30 C5 F9 7F 44 24 40 C5 F8 10 44 24 30 C5 F9 7F 44 24 30 48 89 44 24 20 E8", SETUP_MOD(add(29).rip()));
 		batch.add(SETUP_POINTER(game::Dvar_SetBool_Internal_IW9), "B2 01 48 83 C4 28 E9 ? ? ? 00 48 83 C4 28 C3", SETUP_MOD(add(7).rip()));
+		batch.add(SETUP_POINTER(game::Dvar_SetStringFromSource_IW9),
+			"48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? 45 33 C0 E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 83 C4 28 E9", SETUP_MOD(add(18).rip()));
 
 		batch.add(SETUP_POINTER(game::Core_strcpy),
 			"49 81 C0 ? ? ? ? 48 8D 4C 24 ? BA 40 00 00 00 E8 ? ? ? ? 48 8D 4C 24 ? E8", SETUP_MOD(add(18).rip()));
@@ -128,6 +136,56 @@ private:
 		batch.add(SETUP_POINTER(game::SV_AgentSetupAgentCount),
 			"40 53 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 ? ? ? ? 80 3D ? ? ? ? 00 48 8B D9 74 ? "
 			"48 8B 0D ? ? ? ? E8 ? ? ? ? 8B C8 85 C0 0F 89");
+	}
+
+	static void find_sat_signatures(memory::signature_store& batch)
+	{
+		static constexpr auto find_asset_header =
+			"89 44 24 20 45 33 C9 4C 8B C2 8B D1 48 8D 4C 24 30 E8 ? ? ? ? C5 F8 10 00 C5 F8 11 44 24 30 "
+			"48 8B 44 24 30 48 83 C4 48 C3";
+		batch.add(SETUP_POINTER(game::DB_FindXAssetHeader_IW9), find_asset_header, SETUP_MOD(sub(5)));
+
+		batch.add(SETUP_POINTER(game::NetConstStrings_GetNameFromIndexPlusOne),
+			"4C 8D 44 24 20 B9 07 00 00 00 E8 ? ? ? ? 4C 8B 44 24 20 84 C0 75", SETUP_MOD(add(11).rip()));
+		batch.add(SETUP_POINTER(game::NetConstStrings_GetIndexPlusOneFromHash),
+			"4C 8D 44 24 ? B9 07 00 00 00 E8 ? ? ? ? 33 C9 84 C0 0F 45 4C 24", SETUP_MOD(add(11).rip()));
+
+		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsInFrontEnd),
+			"0F B6 EA 48 8B F1 E8 ? ? ? ? 84 C0 0F 85", SETUP_MOD(add(7).rip()));
+		batch.add(SETUP_POINTER(game::Com_FrontEnd_IsEnteringOrIsInFrontend),
+			"57 48 83 EC 20 48 8B F9 33 DB E8 ? ? ? ? 84 C0 75 09 E8", SETUP_MOD(add(11).rip()));
+
+		batch.add(SETUP_POINTER(game::Dvar_FindVarByName_IW9),
+			"48 8B D9 B8 01 00 00 00 66 F0 0F C1 05 ? ? ? ? 66 0F BA E0 0E 73 ? 48 8D 0D ? ? ? ? E8 ? ? ? ? "
+			"8B 05 ? ? ? ? 48 8D 34 C5 00 00 00 00 41 BE ? ? 00 00 65 48 8B 04 25 58 00 00 00 48 8B 0C 30 "
+			"48 B8 ? ? ? ? ? ? ? ? 48 F7 E3", SETUP_MOD(sub(0x15)));
+		batch.add(SETUP_POINTER(game::Dvar_RegisterVariant_IW9),
+			"4C 8D 4C 24 30 C5 F9 7F 44 24 40 C5 F8 10 44 24 30 C5 F9 7F 44 24 30 48 89 44 24 20 E8", SETUP_MOD(add(29).rip()));
+		batch.add(SETUP_POINTER(game::Dvar_SetBool_Internal_IW9), "B2 01 48 83 C4 28 E9 ? ? ? 00 48 83 C4 28 C3", SETUP_MOD(add(7).rip()));
+		batch.add(SETUP_POINTER(game::Dvar_SetStringFromSource_IW9),
+			"48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? 45 33 C0 E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 83 C4 28 E9", SETUP_MOD(add(18).rip()));
+
+		batch.add(SETUP_POINTER(game::Core_strcpy),
+			"49 81 C0 ? ? ? ? 48 8D 4C 24 ? BA 40 00 00 00 E8 ? ? ? ? 48 8D 4C 24 ? E8", SETUP_MOD(add(18).rip()));
+		batch.add(SETUP_POINTER(game::I_CleanStr),
+			"49 81 C0 ? ? ? ? 48 8D 4C 24 ? BA 40 00 00 00 E8 ? ? ? ? 48 8D 4C 24 ? E8", SETUP_MOD(add(28).rip()));
+
+		batch.add(SETUP_POINTER(game::Sys_Milliseconds),
+			"48 03 C1 48 83 C4 28 C3 ? ? ? ? ? ? ? ? ? ? 48 83 EC 28 E8 ? ? ? ? E8 ? ? ? ? 48 8B C8 48 2B 0D "
+			"? ? ? ? C5 F8 57 C0 78 07", SETUP_MOD(add(18)));
+
+		batch.add(SETUP_POINTER(game::SL_ConvertToString),
+			"3C 0A 75 08 48 8B 02 48 89 03 EB ? 3C 02 75 ? 8B 0A E8 ? ? ? ? 48 8B D0 41 B0 01 48 8B CB E8",
+			SETUP_MOD(add(19).rip()));
+
+		batch.add(SETUP_POINTER(game::ScrLinker_Link),
+			"44 0F B6 C5 48 8B CE E8 ? ? ? ? FF C3 3B 5C 24 20", SETUP_MOD(add(8).rip()));
+		batch.add(SETUP_POINTER(game::Scr_LinkedForcedIncludes),
+			"48 89 6C 24 20 56 B8 ? ? ? ? E8 ? ? ? ? 48 2B E0 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 ? ? ? ? "
+			"0F B6 EA 48 8B F1 E8");
+		batch.add(SETUP_POINTER(game::scr_server_context),
+			"48 8B 1D ? ? ? ? E8 ? ? ? ? 48 8D 4C 24 20 E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8B CB E8",
+			SETUP_MOD(add(3).rip()));
 	}
 };
 

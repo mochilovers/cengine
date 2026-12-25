@@ -71,6 +71,7 @@ namespace utils::hook
 		void create(void* place, void* target);
 		void create(size_t place, void* target);
 		void create(const std::string& target_library, const std::string& target_process, void* target);
+		void create_at_callers(void* place, void* target);
 
 		void clear();
 
@@ -110,6 +111,7 @@ namespace utils::hook
 
 	bool is_relatively_far(const void* pointer, const void* data, int offset = 5);
 	void* get_memory_near(const void* address, size_t size);
+	void* get_memory_near(const void* lowest, const void* highest, size_t size);
 
 	void call(void* pointer, void* data);
 	void call(size_t pointer, void* data);
@@ -133,6 +135,7 @@ namespace utils::hook
 	}
 
 	void* follow_branch(void* address);
+	void redirect_callers(void* function, void* stub);
 
 	template <typename T>
 	static void set(void* place, T value)

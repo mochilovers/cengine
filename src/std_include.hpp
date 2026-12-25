@@ -94,4 +94,6 @@
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "Crypt32.lib")
 
+#include "utils/console_log.hpp"
+
 using namespace std::literals;

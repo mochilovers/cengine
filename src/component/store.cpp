@@ -90,9 +90,16 @@ namespace store
 			return &stores[*name];
 		}
 
+		std::string find_store_root()
+		{
+			const auto kronos = (utils::nt::library{}.get_folder() / "kronos").generic_string();
+			return utils::io::directory_exists(kronos) ? kronos : "neura";
+		}
+
 		std::string store_dir(const std::string& store)
 		{
-			return "neura/" + store;
+			static const auto root = find_store_root();
+			return root + "/" + store;
 		}
 
 		std::string store_path(const std::string& store, const std::string& name)
@@ -572,7 +579,7 @@ namespace store
 	public:
 		void post_unpack() override
 		{
-			if (!game::Scr_GetString || !game::Scr_AddInt || !game::Scr_AddFloat || !game::Scr_AddString)
+			if (!gsc_builtins::can_read_strings() || !game::Scr_AddInt || !game::Scr_AddFloat || !game::Scr_AddString)
 			{
 				return;
 			}

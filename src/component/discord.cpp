@@ -392,6 +392,13 @@ namespace discord
 				"80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? 48 8D 05 ? ? ? ? C3 E9");
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
+			if (game_ == "sat-mod"s)
+			{
+				batch.add(SETUP_POINTER(game::Party_CountMembersEvenIfInactive),
+					"48 83 EC 38 45 33 C0 4C 63 D2 4C 8B D9 44 89 44 24 40 44 38 81 ? ? ? ? 75 ? 33 C0 48 83 C4 38 C3 48 63 91");
+				return;
+			}
+
 			if (game_ == "t10-mod"s)
 			{
 				batch.add(SETUP_POINTER(game::Party_CountMembersEvenIfInactive),

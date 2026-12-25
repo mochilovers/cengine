@@ -131,7 +131,7 @@ namespace colors
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s)
+			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
 			{
 				batch.add(SETUP_POINTER(game::ColorIndex), "80 E9 ?? B8 ?? 00 00 00 0F B6 ?? 80 FA");
 

@@ -1098,6 +1098,16 @@ namespace game
 	};
 	static_assert(sizeof(XZoneInfo) == 0x18);
 
+	struct XZoneInfo_T10
+	{
+		const char* name;
+		std::uint64_t unknown08;
+		std::uint64_t allocFlags;
+		std::uint32_t unknown18;
+		std::uint32_t unknown1C;
+	};
+	static_assert(sizeof(XZoneInfo_T10) == 0x20);
+
 	struct CmdArgs
 	{
 		int nesting;
@@ -1143,7 +1153,9 @@ namespace game
 	{
 		std::uint64_t name;   // HashJupScr of the GSC identifier
 		const void* handler;  // builtin_function or builtin_method
-		std::uint64_t flags;  // low byte 1 = dev-only (devblock required); param bytes are advisory
+		bool dev_only;        // devblock required
+		std::uint8_t min_params; // SAT refuses to link a call outside the range, JUP and T10 ignore it
+		std::uint8_t max_params;
 	};
 	static_assert(sizeof(BuiltinDef) == 24);
 

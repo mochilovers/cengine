@@ -54,6 +54,7 @@ namespace bots
 
 		constexpr dedupe_site jup_dedupe_site{ 15, 35, 42, "\x4C\x8D\x25", "\x8B\x1D", 32 };
 		constexpr dedupe_site t10_dedupe_site{ 0x19, 0x3A, 0x47, "\x4C\x8D\x3D", "\x44\x8B\x05", 0x30 };
+		constexpr dedupe_site sat_dedupe_site{ 0x1A, 0x55, 0x5C, "\x4C\x8D\x3D", "\x8B\x3D", 0x30 };
 
 		const dedupe_site* dedupe = &jup_dedupe_site;
 
@@ -236,7 +237,10 @@ namespace bots
 		}
 
 		utils::hook::detour SV_ClientMP_ConnectBot_hook;
-		void* SV_ClientMP_ConnectBot_call(void* result, const char* name, const int headModelIndex, const int bodyModelIndex, __int64 xuid)
+
+		// SAT adds a flag after the xuid
+		template <typename... Args>
+		void* SV_ClientMP_ConnectBot_call(void* result, const char* name, const int headModelIndex, const int bodyModelIndex, Args... args)
 		{
 			if (!is_custom_name(name))
 			{
@@ -246,7 +250,7 @@ namespace bots
 				}
 			}
 
-			return call_spoofer::spoof_hook_invoke<void*>(SV_ClientMP_ConnectBot_hook, result, name, headModelIndex, bodyModelIndex, xuid);
+			return call_spoofer::spoof_hook_invoke<void*>(SV_ClientMP_ConnectBot_hook, result, name, headModelIndex, bodyModelIndex, args...);
 		}
 
 		utils::hook::detour g_main_mp_shutdowngame_hook;
@@ -291,6 +295,18 @@ namespace bots
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
+			// SAT inlines SV_BotGetRandomNameRange, renaming in SV_ClientMP_ConnectBot covers it
+			if (game_ == "sat-mod"s)
+			{
+				dedupe = &sat_dedupe_site;
+
+				batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot),
+					"40 88 6C 24 28 48 89 5C 24 20 E8 ? ? ? ? 48 8D 3D ? ? ? ? 8B 48 08 8B C1 C1 E8 10", SETUP_MOD(add(11).rip()));
+				batch.add(SETUP_POINTER(bot_name_dedupe_loop),
+					"4D 8B 04 F7 41 80 78 08 07 0F 85 ? ? ? ? 4D 85 F6 74 ? 49 8B 06 49 8B 88 ? ? ? ? 0F B7 00 66 39 01 0F 84");
+				return;
+			}
+
 			batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot), "E8 ? ? ? ? 48 8D 3D ? ? ? ? 48 8B 48 08 48 8B C1",
 				GRAB_CALL);
 
@@ -319,7 +335,11 @@ namespace bots
 			load_bot_data();
 
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
-			SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call);
+
+			if (dedupe == &sat_dedupe_site)
+				SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call<std::uint64_t, bool>);
+			else
+				SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call<std::uint64_t>);
 
 			if (SV_BotGetRandomNameRange)
 			{

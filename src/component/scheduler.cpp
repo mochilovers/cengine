@@ -85,9 +85,8 @@ namespace scheduler
 			}
 		};
 
-		volatile bool kill = false;
-		std::thread thread;
 		task_pipeline pipelines[pipeline::count];
+		std::jthread thread;
 		utils::hook::detour r_end_frame_hook;
 		utils::hook::detour main_frame_hook;
 
@@ -165,7 +164,7 @@ namespace scheduler
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s)
+			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
 			{
 				batch.add(SETUP_POINTER(game::FenceManager_Frame),
 					"40 53 48 83 EC 30 48 8D 0D ? ? ? ? 48 89 74 24 40 E8 ? ? ? ? 33 DB 84 C0 74 ? "
@@ -178,9 +177,10 @@ namespace scheduler
 
 		void post_start() override
 		{
-			thread = utils::thread::create_named_thread("Async Scheduler", []()
+			thread = std::jthread([](const std::stop_token& token)
 			{
-				while (!kill)
+				utils::thread::set_name("Async Scheduler");
+				while (!token.stop_requested())
 				{
 					execute(pipeline::async);
 					std::this_thread::sleep_for(10ms);
@@ -199,9 +199,9 @@ namespace scheduler
 
 		void pre_destroy() override
 		{
-			kill = true;
 			if (thread.joinable())
 			{
+				thread.request_stop();
 				thread.join();
 			}
 		}

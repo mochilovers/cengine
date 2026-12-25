@@ -26,9 +26,14 @@ namespace utils::hook
 			return info.dwAllocationGranularity;
 		}
 
-		uint8_t* allocate_somewhere_near(const void* base_address, const size_t granularity, const size_t size)
+		bool is_reachable(const void* lowest, const void* highest, const void* target)
 		{
-			size_t target_address = reinterpret_cast<size_t>(base_address) - (1ull << 31);
+			return !is_relatively_far(lowest, target) && !is_relatively_far(highest, target);
+		}
+
+		uint8_t* allocate_somewhere_near(const void* lowest, const void* highest, const size_t granularity, const size_t size)
+		{
+			size_t target_address = reinterpret_cast<size_t>(highest) - (1ull << 31);
 			target_address &= ~(granularity - 1);
 
 			while (true)
@@ -36,7 +41,7 @@ namespace utils::hook
 				target_address += granularity;
 
 				auto* target_ptr = reinterpret_cast<uint8_t*>(target_address);
-				if (is_relatively_far(base_address, target_ptr))
+				if (!is_reachable(lowest, highest, target_ptr))
 				{
 					return nullptr;
 				}
@@ -45,7 +50,7 @@ namespace utils::hook
 				                              PAGE_EXECUTE_READWRITE);
 				if (res)
 				{
-					if (is_relatively_far(base_address, target_ptr))
+					if (!is_reachable(lowest, highest, target_ptr))
 					{
 						VirtualFree(res, 0, MEM_RELEASE);
 						return nullptr;
@@ -61,13 +66,13 @@ namespace utils::hook
 		public:
 			memory() = default;
 
-			memory(const void* ptr)
+			memory(const void* lowest, const void* highest)
 				: memory()
 			{
 				static const auto allocation_granularity = get_allocation_granularity();
 				this->length_ = allocation_granularity;
 
-				this->buffer_ = allocate_somewhere_near(ptr, allocation_granularity, this->length_);
+				this->buffer_ = allocate_somewhere_near(lowest, highest, allocation_granularity, this->length_);
 				if (!this->buffer_)
 				{
 					throw std::runtime_error("Failed to allocate");
@@ -157,13 +162,18 @@ namespace utils::hook
 
 	void* get_memory_near(const void* address, const size_t size)
 	{
+		return get_memory_near(address, address, size);
+	}
+
+	void* get_memory_near(const void* lowest, const void* highest, const size_t size)
+	{
 		static concurrency::container<std::vector<memory>> memory_container{};
 
 		return memory_container.access<void*>([&](std::vector<memory>& memories)
 		{
 			for (auto& memory : memories)
 			{
-				if (!is_relatively_far(address, memory.get_ptr()))
+				if (is_reachable(lowest, highest, memory.get_ptr()))
 				{
 					const auto buffer = memory.allocate(size);
 					if (buffer)
@@ -173,7 +183,7 @@ namespace utils::hook
 				}
 			}
 
-			memories.emplace_back(address);
+			memories.emplace_back(lowest, highest);
 			return memories.back().allocate(size);
 		});
 	}
@@ -322,6 +332,14 @@ namespace utils::hook
 		}
 
 		this->create(proc, target);
+	}
+
+	// leaves the first bytes of the function alone for other loaders that verify them before hooking
+	void detour::create_at_callers(void* place, void* target)
+	{
+		this->clear();
+		redirect_callers(place, target);
+		this->original_ = place;
 	}
 
 	void detour::clear()
@@ -549,6 +567,54 @@ namespace utils::hook
 	void inject(const size_t pointer, const void* data)
 	{
 		return inject(reinterpret_cast<void*>(pointer), data);
+	}
+
+	void redirect_callers(void* function, void* stub)
+	{
+		constexpr DWORD executable = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+		constexpr std::size_t branch_size = 5;
+
+		const auto library = nt::library::get_by_address(function);
+		const auto* const image_end = library.get_ptr() + library.get_optional_header()->SizeOfImage;
+
+		std::vector<std::uint8_t*> callers;
+		MEMORY_BASIC_INFORMATION region{};
+
+		for (auto* address = library.get_ptr(); address < image_end && VirtualQuery(address, &region, sizeof(region));
+			address += region.RegionSize)
+		{
+			if (region.State != MEM_COMMIT || !(region.Protect & executable) || region.Protect & PAGE_GUARD)
+			{
+				continue;
+			}
+
+			const auto* const region_end = address + region.RegionSize - branch_size;
+			for (auto* site = address; site <= region_end; ++site)
+			{
+				if ((*site == 0xE8 || *site == 0xE9) && site + branch_size + *reinterpret_cast<const std::int32_t*>(site + 1) == function)
+				{
+					callers.push_back(site);
+				}
+			}
+		}
+
+		if (callers.empty())
+		{
+			throw std::runtime_error(string::va("No callers of %p found", function));
+		}
+
+		auto* const trampoline = get_memory_near(callers.front(), callers.back(), 14);
+		if (!trampoline)
+		{
+			throw std::runtime_error("Too far away to create 32bit relative branch");
+		}
+
+		jump(trampoline, stub, true, true);
+
+		for (auto* site : callers)
+		{
+			inject(site + 1, trampoline);
+		}
 	}
 
 	void* follow_branch(void* address)

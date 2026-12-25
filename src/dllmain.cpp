@@ -14,6 +14,8 @@
 
 //#define HINA_BUILD
 
+extern "C" __declspec(dllexport) DWORD XInputGetState(DWORD dwUserIndex, struct XINPUT_STATE* pState);
+
 namespace
 {
 	DECLSPEC_NORETURN void WINAPI exit_hook(const int code)
@@ -47,6 +49,8 @@ namespace
 	void remove_crash_file()
 	{
 		utils::io::remove_file("__cod23-cod");
+		utils::io::remove_file("__cod");
+		utils::io::remove_file("__cod25-cod");
 		utils::io::remove_file("Data/data/CASCRepair.mrk"); // E_REPAIR (28)
 	}
 
@@ -117,6 +121,36 @@ namespace
 		RegCloseKey(key);
 	}
 
+	decltype(&XInputGetState) next_xinput_get_state = nullptr;
+
+	DWORD xinput_get_state_stub(const DWORD user_index, XINPUT_STATE* state)
+	{
+		const auto result = next_xinput_get_state(user_index, state);
+		if (result == ERROR_SUCCESS && state)
+		{
+			gpc::engine::instance().on_xinput_get_state(user_index, state);
+		}
+
+		return result;
+	}
+
+	void** find_game_xinput_import()
+	{
+		return utils::nt::library{}.get_iat_entry("XINPUT9_1_0.dll", "XInputGetState");
+	}
+
+	void chain_foreign_xinput_proxy()
+	{
+		auto* import = find_game_xinput_import();
+		if (*import == reinterpret_cast<void*>(&XInputGetState))
+		{
+			return;
+		}
+
+		next_xinput_get_state = reinterpret_cast<decltype(next_xinput_get_state)>(*import);
+		utils::hook::set<void*>(import, xinput_get_state_stub);
+	}
+
 	void main()
 	{
 		//enable_dpi_awareness();
@@ -155,6 +189,7 @@ namespace
 					printf("SystemParametersInfoA hooked\n");
 
 				utils::hook::set(system_parameters_info, system_parameters_info_a);
+				chain_foreign_xinput_proxy();
 
 				if (!component_loader::post_load())
 				{
@@ -215,8 +250,11 @@ BOOL WINAPI DllMain(HMODULE hModule, DWORD reason, LPVOID lpVoid)
 		//while (!IsDebuggerPresent())
 		//	Sleep(100);
 
-		game::load_base_address();
-		main();
+		if (find_game_xinput_import())
+		{
+			game::load_base_address();
+			main();
+		}
 	}
 
 	return TRUE;

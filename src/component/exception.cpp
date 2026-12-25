@@ -309,11 +309,6 @@ namespace exception
 	class component final : public component_interface
 	{
 	public:
-		component()
-		{
-			SetUnhandledExceptionFilter(exception_filter);
-		}
-
 		void post_load() override
 		{
 			const utils::nt::library ntdll("ntdll.dll");

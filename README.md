@@ -14,6 +14,7 @@ this should support every JUP build like [how neura's engine does it](https://gi
 2. go to `build/` folder, open the .SLN file for Visual Studio 2026
 3. build Debug x64
 4. make sure it is named XInput9_1_0.dll, drag into game, and you're done
+5. for Black Ops 7 with Kronos, name it HID.DLL instead and drop it in the `cod25` folder, next to Kronos's XINPUT9_1_0.dll
 
 ## features
 - [everything neura's engine](https://github.com/g-rl/nengine/blob/main/README.md?plain=1#L17-L21) has is built in

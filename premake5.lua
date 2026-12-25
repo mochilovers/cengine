@@ -40,6 +40,12 @@ newoption {
 	value = "PATH"
 }
 
+newoption {
+	trigger = "copy-to-bo7",
+	description = "Optional, copy the DLL to the BO7 cod25 folder as HID.DLL after build.",
+	value = "PATH"
+}
+
 dependencies.load()
 
 workspace "jup-mod"
@@ -107,6 +113,11 @@ workspace "jup-mod"
 
         if _OPTIONS["copy-to-bo6"] then
             postbuildcommands {"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to-bo6"] .. "\""}
+        end
+
+        -- Kronos owns XInput9_1_0.dll in cod25 and restores it on launch
+        if _OPTIONS["copy-to-bo7"] then
+            postbuildcommands {"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to-bo7"] .. "\\HID.DLL\""}
         end
 
     group "Dependencies"
