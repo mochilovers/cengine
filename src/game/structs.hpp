@@ -529,9 +529,12 @@ namespace game
 		ScriptFile_S4* scriptfile;
 	};
 
+	struct MapInfo_T10;
+
 	union XAssetHeader_IW9
 	{
 		ScriptFile_S4* scriptfile;
+		MapInfo_T10* map_info;
 	};
 
 	/*
@@ -1107,6 +1110,122 @@ namespace game
 		std::uint32_t unknown1C;
 	};
 	static_assert(sizeof(XZoneInfo_T10) == 0x20);
+
+	enum ScriptBundleValueType_T10 : std::uint8_t
+	{
+		SCRIPT_BUNDLE_VALUE_STRING_T10 = 5,
+		SCRIPT_BUNDLE_VALUE_OBJECT_T10 = 6,
+		SCRIPT_BUNDLE_VALUE_ARRAY_T10 = 7,
+		SCRIPT_BUNDLE_VALUE_LIST_T10 = 8,
+		SCRIPT_BUNDLE_VALUE_UNKNOWN9_T10 = 9,
+		SCRIPT_BUNDLE_VALUE_UNKNOWN10_T10 = 10,
+		SCRIPT_BUNDLE_VALUE_UNKNOWN18_T10 = 18,
+	};
+
+	struct ScriptBundleString_T10
+	{
+		const char* value;
+		std::uint64_t hash;
+	};
+	static_assert(sizeof(ScriptBundleString_T10) == 0x10);
+
+	struct ScriptBundleUnknown9_T10
+	{
+		ScriptBundleString_T10* string;
+		std::uint64_t unknown08[2];
+	};
+	static_assert(sizeof(ScriptBundleUnknown9_T10) == 0x18);
+
+	struct ScriptBundleUnknown10_T10
+	{
+		ScriptBundleString_T10* string;
+		std::uint64_t unknown08;
+	};
+	static_assert(sizeof(ScriptBundleUnknown10_T10) == 0x10);
+
+	struct ScriptBundleData_T10;
+	struct ScriptBundleList_T10;
+
+	struct ScriptBundleValue_T10
+	{
+		ScriptBundleValueType_T10 type;
+		union
+		{
+			std::uint64_t value;
+			ScriptBundleString_T10* string;
+			ScriptBundleData_T10* object;
+			ScriptBundleList_T10* list;
+			ScriptBundleUnknown9_T10* unknown9;
+			ScriptBundleUnknown10_T10* unknown10;
+		} data;
+	};
+	static_assert(sizeof(ScriptBundleValue_T10) == 0x10);
+
+	struct ScriptBundleListEntry_T10
+	{
+		std::uint32_t* unknown00;
+		ScriptBundleValue_T10* values;
+		std::uint64_t* keys;
+		std::uint32_t unknown00_count;
+		std::uint32_t value_count;
+		std::uint32_t key_count;
+		std::uint32_t unknown24;
+		ScriptBundleValue_T10 value;
+	};
+	static_assert(sizeof(ScriptBundleListEntry_T10) == 0x38);
+
+	struct ScriptBundleListGroup_T10
+	{
+		std::uint64_t unknown00;
+		ScriptBundleListEntry_T10* entries;
+		std::uint32_t entry_count;
+		std::uint32_t unknown14;
+	};
+	static_assert(sizeof(ScriptBundleListGroup_T10) == 0x18);
+
+	struct ScriptBundleList_T10
+	{
+		ScriptBundleValue_T10* values;
+		ScriptBundleListGroup_T10* groups;
+		std::uint32_t value_count;
+		std::uint32_t group_count;
+	};
+	static_assert(sizeof(ScriptBundleList_T10) == 0x18);
+
+	struct ScriptBundleData_T10
+	{
+		std::uint64_t* keys;
+		std::uint64_t* unknown08;
+		ScriptBundleValue_T10* values;
+		std::uint32_t count;
+		std::uint32_t unknown1C;
+	};
+	static_assert(sizeof(ScriptBundleData_T10) == 0x20);
+
+	struct MapInfo_T10
+	{
+		std::uint64_t name;
+		const char* strings08[6]; // map name, game types, script folder, script path, const baselines, loading image
+		void* image;
+		const char* preview_image;
+		const char* unknown48;
+		char unknown50[0x40];
+		std::uint64_t unknown90;
+		void* unknown98;
+		std::uint64_t unknownA0;
+		void* unknownA8;
+		ScriptBundleData_T10 data;
+	};
+	static_assert(sizeof(MapInfo_T10) == 0xD0);
+
+	struct MapTable_T10
+	{
+		std::uint64_t name;
+		std::uint32_t map_count;
+		std::uint32_t unknown0C;
+		MapInfo_T10** maps;
+	};
+	static_assert(sizeof(MapTable_T10) == 0x18);
 
 	struct CmdArgs
 	{

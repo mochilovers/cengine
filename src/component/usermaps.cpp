@@ -168,6 +168,46 @@ namespace usermaps
 			}
 		}
 
+		std::size_t walk_thread_stack(const HANDLE thread, std::uint64_t* frames, const std::size_t max_frames)
+		{
+			CONTEXT ctx{};
+			ctx.ContextFlags = CONTEXT_FULL;
+			if (!GetThreadContext(thread, &ctx))
+			{
+				return 0;
+			}
+
+			volatile std::size_t count{};
+			__try
+			{
+				while (count < max_frames && ctx.Rip)
+				{
+					const auto ip = ctx.Rip;
+					frames[count] = ip;
+					count = count + 1;
+
+					DWORD64 img_base{};
+					const auto rt_fn = RtlLookupFunctionEntry(ip, &img_base, nullptr);
+					if (rt_fn)
+					{
+						void* handler_data{};
+						DWORD64 establisher{};
+						RtlVirtualUnwind(UNW_FLAG_NHANDLER, img_base, ip, rt_fn, &ctx, &handler_data, &establisher, nullptr);
+					}
+					else
+					{
+						ctx.Rip = *reinterpret_cast<DWORD64*>(ctx.Rsp);
+						ctx.Rsp += 8;
+					}
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER)
+			{
+			}
+
+			return count;
+		}
+
 		void dump_thread_stacks(const char* tag)
 		{
 			const auto base = reinterpret_cast<std::uint64_t>(GetModuleHandleA(nullptr));
@@ -217,34 +257,7 @@ namespace usermaps
 					std::size_t frame_count{};
 					if (SuspendThread(h) != static_cast<DWORD>(-1))
 					{
-						CONTEXT ctx{};
-						ctx.ContextFlags = CONTEXT_FULL;
-						if (GetThreadContext(h, &ctx))
-						{
-							while (frame_count < frames.size() && ctx.Rip)
-							{
-								const auto ip = ctx.Rip;
-								frames[frame_count++] = ip;
-
-								DWORD64 img_base{};
-								const auto rt_fn = RtlLookupFunctionEntry(ip, &img_base, nullptr);
-								if (rt_fn)
-								{
-									void* handler_data{};
-									DWORD64 establisher{};
-									RtlVirtualUnwind(UNW_FLAG_NHANDLER, img_base, ip, rt_fn, &ctx, &handler_data, &establisher, nullptr);
-								}
-								else if (ctx.Rsp && !IsBadReadPtr(reinterpret_cast<void*>(ctx.Rsp), 8))
-								{
-									ctx.Rip = *reinterpret_cast<DWORD64*>(ctx.Rsp);
-									ctx.Rsp += 8;
-								}
-								else
-								{
-									break;
-								}
-							}
-						}
+						frame_count = walk_thread_stack(h, frames.data(), frames.size());
 						ResumeThread(h);
 					}
 					CloseHandle(h);
