@@ -383,6 +383,14 @@ namespace command
 			{
 				game::SV_CmdsMP_RequestMapRestart(true, false, false);
 			});
+
+			if (game::is_t10())
+			{
+				add("privatematch", []()
+				{
+					execute("setgamemode mp;xstartprivateparty;luiOpenMenu privatematchlobby;xstartlobby_patched");
+				});
+			}
 		}
 	};
 }
