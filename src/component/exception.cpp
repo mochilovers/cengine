@@ -18,7 +18,7 @@ namespace exception
 {
 	namespace
 	{
-		const char* crash_name;
+		std::string crash_name;
 
 		thread_local struct
 		{
@@ -33,9 +33,11 @@ namespace exception
 
 		void display_error_dialog()
 		{
-			std::string error_str = utils::string::va("Fatal error (0x%08X) at 0x%p.\n"
-				"A minidump has been written at: %s\n\n",
-				exception_data.code, exception_data.address, crash_name);
+			const std::string error_str = utils::string::va("Fatal error (0x%08X) at 0x%p (0x%p).\n"
+				"A minidump has been written at: %s\n\n"
+				"Make sure to update your graphics card drivers and install operating system updates!",
+				exception_data.code, exception_data.address,
+				reinterpret_cast<uint64_t>(exception_data.address) - game::base_address, crash_name.data());
 
 			utils::thread::suspend_other_threads();
 			show_mouse_cursor();
@@ -116,35 +118,33 @@ namespace exception
 			std::string registers_scroll{};
 			registers_scroll.append("registers:\r\n{\r\n");
 
-			const auto x64register = [&registers_scroll](const char* key, DWORD64 value)
-				{
-					registers_scroll.append(utils::string::va("\t%s = 0x%llX\r\n", key, value));
-				};
+			const auto x64_register = [&registers_scroll](const char* key, DWORD64 value)
+			{
+				registers_scroll.append(utils::string::va("\t%s = 0x%llX\r\n", key, value));
+			};
 
-			x64register("rax", ctx->Rax);
-			x64register("rbx", ctx->Rbx);
-			x64register("rcx", ctx->Rcx);
-			x64register("rdx", ctx->Rdx);
-			x64register("rsp", ctx->Rsp);
-			x64register("rbp", ctx->Rbp);
-			x64register("rsi", ctx->Rsi);
-			x64register("rdi", ctx->Rdi);
-			x64register("r8", ctx->R8);
-			x64register("r9", ctx->R9);
-			x64register("r10", ctx->R10);
-			x64register("r11", ctx->R11);
-			x64register("r12", ctx->R12);
-			x64register("r13", ctx->R13);
-			x64register("r14", ctx->R14);
-			x64register("r15", ctx->R15);
-			x64register("rip", ctx->Rip);
+			x64_register("rax", ctx->Rax);
+			x64_register("rbx", ctx->Rbx);
+			x64_register("rcx", ctx->Rcx);
+			x64_register("rdx", ctx->Rdx);
+			x64_register("rsp", ctx->Rsp);
+			x64_register("rbp", ctx->Rbp);
+			x64_register("rsi", ctx->Rsi);
+			x64_register("rdi", ctx->Rdi);
+			x64_register("r8", ctx->R8);
+			x64_register("r9", ctx->R9);
+			x64_register("r10", ctx->R10);
+			x64_register("r11", ctx->R11);
+			x64_register("r12", ctx->R12);
+			x64_register("r13", ctx->R13);
+			x64_register("r14", ctx->R14);
+			x64_register("r15", ctx->R15);
+			x64_register("rip", ctx->Rip);
 
 			registers_scroll.append("}");
 
 			return registers_scroll;
 		}
-
-		// RtlCaptureStackBackTrace walks the filter's own frames, not the faulting ones,
 
 		std::string get_callstack_summary(const LPEXCEPTION_POINTERS exceptioninfo, int trace_depth = 32)
 		{
@@ -185,24 +185,22 @@ namespace exception
 			return callstack_scroll.append("}");
 		}
 
-		// the VM keeps no unwindable frames, so an injected script that faults leaves nothing in
-
 		std::string get_script_frames(const LPEXCEPTION_POINTERS exceptioninfo)
 		{
 			std::string scroll("custom script addresses:\r\n{\r\n");
 
 			std::vector<std::string> seen;
 			const auto note = [&](const std::uint64_t value)
+			{
+				auto described = patches::describe_script_address(value);
+				if (!described || std::find(seen.begin(), seen.end(), *described) != seen.end())
 				{
-					auto described = patches::describe_script_address(value);
-					if (!described || std::find(seen.begin(), seen.end(), *described) != seen.end())
-					{
-						return;
-					}
+					return;
+				}
 
-					scroll.append(std::format("\t{:016X}: {}\r\n", value, *described));
-					seen.push_back(std::move(*described));
-				};
+				scroll.append(std::format("\t{:016X}: {}\r\n", value, *described));
+				seen.push_back(std::move(*described));
+			};
 
 			const auto* ctx = exceptioninfo->ContextRecord;
 			for (const auto reg : { ctx->Rax, ctx->Rbx, ctx->Rcx, ctx->Rdx, ctx->Rsi, ctx->Rdi,
@@ -272,11 +270,11 @@ namespace exception
 
 		void write_minidump(const LPEXCEPTION_POINTERS exceptioninfo)
 		{
-			const std::string crash_folder = utils::string::va("minidumps/crash-%s", get_timestamp().data());
+			crash_name = utils::string::va("minidumps/neura-cicada-crash-%s", get_timestamp().data());
 
-			utils::io::create_directory(crash_folder);
-			utils::io::write_file(crash_folder + "/crash.dmp", exception::create_minidump(exceptioninfo));
-			utils::io::write_file(crash_folder + "/info.txt", generate_crash_info(exceptioninfo));
+			utils::io::create_directory(crash_name);
+			utils::io::write_file(crash_name + "/crash.dmp", exception::create_minidump(exceptioninfo));
+			utils::io::write_file(crash_name + "/info.txt", generate_crash_info(exceptioninfo));
 		}
 
 		bool is_harmless_error(const LPEXCEPTION_POINTERS info)

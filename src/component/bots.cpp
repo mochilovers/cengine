@@ -7,7 +7,6 @@
 #include "call_spoofer.hpp"
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
@@ -190,9 +189,8 @@ namespace bots
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "sat-mod"s)
+			if (game::is_sat())
 			{
 				batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot),
 					"40 88 6C 24 28 48 89 5C 24 20 E8 ? ? ? ? 48 8D 3D ? ? ? ? 8B 48 08 8B C1 C1 E8 10", SETUP_MOD(add(11).rip()));
@@ -212,7 +210,7 @@ namespace bots
 			batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot), "E8 ? ? ? ? 48 8D 3D ? ? ? ? 48 8B 48 08 48 8B C1",
 				GRAB_CALL);
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
 					"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 40 "
@@ -252,7 +250,7 @@ namespace bots
 
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
 
-			if (identification::game::get_target_game().client_name == "sat-mod"s)
+			if (game::is_sat())
 			{
 				SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call<std::uint64_t, bool>);
 			}

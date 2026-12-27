@@ -7,7 +7,7 @@ namespace identification::game
 	{
 		return game_iden{
 			"sat-mod", "Black Ops 7", {
-				{ { 1, 0, 0, 29269900 }, AIO, Steam, Ship, 0x52C3B839, XXH32 },
+				{ { 1, 0, 0, 29269900 }, AIO, Steam, Ship, 0x1D686552, NtChecksum },
 			}
 		};
 	}

@@ -27,162 +27,15 @@ namespace patches
 
 		std::unordered_map<std::uint64_t, std::string> script_hashes;
 
-		void* GameMessageVA_Stub{};
+		void* GameMessageVA_call{};
 		void* DB_GetRawBuffer_call{};
 	}
-
-	utils::hook::detour sv_kick_client_num_hook;
-	void sv_kick_client_num_stub(const int client_num, const char* reason, bool kicked_for_inactivity)
-	{
-		printf("%s\n", reason);
-		if (!strcmp(reason, "EXE/PLAYERKICKED_BOT_BALANCE"))
-		{
-			return;
-		}
-
-		sv_kick_client_num_hook.invoke<void>(client_num, reason, kicked_for_inactivity);
-	}
-
-	utils::hook::detour make_game_message_hook;
-	char* make_game_message_stub_iw9(char* a1, char* a2, int a3, const char* a4)
-	{
-		printf("[GScr_MakeGameMessage] %s\n", a4);
-		return game::Core_strcpy_va(a1, a2, a3, a4);
-	}
-
-	// T10's header drops two padding words, but every field read here keeps its JUP offset
-	struct GscObj23
-	{
-		uint8_t magic[8];
-		uint64_t name;
-		uint16_t flags;
-		uint16_t animtree_use_count;
-		uint16_t animtree_count;
-		uint16_t unk16;
-		uint16_t export_count;
-		uint16_t fixup_count;
-		uint16_t unk1C;
-		uint16_t imports_count;
-		uint16_t includes_count;
-		uint16_t unk22;
-		uint16_t string_count;
-		uint16_t unk26;
-		uint16_t unk28;
-		uint16_t unk2A;
-		uint32_t animtree_use_offset;
-		uint32_t animtree_offset;
-		uint32_t cseg_offset;
-		uint32_t cseg_size;
-		uint32_t unk3C;
-		uint32_t export_offset;
-		uint32_t fixup_offset;
-		uint32_t size1;
-		uint32_t import_table;
-		uint32_t include_table;
-		uint32_t size2;
-		uint32_t string_table;
-		uint32_t unk5C;
-
-		uint64_t GetMagic() {
-			return *reinterpret_cast<uint64_t*>(magic);
-		}
-	};
-
-	struct GscImport
-	{
-		uint64_t name;
-		uint64_t name_space;
-		uint16_t num_address;
-		uint8_t param_count;
-		uint8_t flags;
-	};
-	static_assert(sizeof(GscImport) == 24);
-
-	struct GscExport23
-	{
-		uint64_t name;
-		uint64_t name_space;
-		uint64_t full_name_space;
-		uint64_t checksum;
-		uint32_t cseg_offset;
-		uint8_t param_count;
-		uint8_t flags;
-	};
-	static_assert(sizeof(GscExport23) == 40);
-	static_assert(offsetof(GscExport23, cseg_offset) == 32);
-
-	struct GscExport24
-	{
-		uint64_t name;
-		uint64_t name_space;
-		uint64_t full_name_space;
-		uint32_t checksum;
-		uint32_t cseg_offset;
-		uint8_t param_count;
-		uint8_t flags;
-	};
-	static_assert(sizeof(GscExport24) == 40);
-	static_assert(offsetof(GscExport24, cseg_offset) == 28);
-
-	struct GscExport
-	{
-		uint64_t name;
-		uint64_t name_space;
-		uint64_t full_name_space;
-		uint32_t cseg_offset;
-		uint8_t param_count;
-		uint8_t flags;
-	};
-
-	struct game_layout
-	{
-		uint64_t gsc_magic;
-		game::XAssetType gsc_asset_type;
-		const char* acts_target;
-		bool compact_exports;
-		const char* compiled_dir;
-		uint32_t client_next_snapshot_time;
-		uint32_t game_state_agent_count;
-	};
 
 	constexpr game_layout jup_layout{ 0x00000A0D4353478Bull, static_cast<game::XAssetType>(69), "-g mwiii", false, "neura/custom_scripts/compiled", 0x64F0, 0x4B32 };
 	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), "-g bo6 -p bo6 -DBO6", true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
 
 	const game_layout* layout = &jup_layout;
 
-	struct GscObjAsset
-	{
-		uint64_t name;
-		uint32_t len;
-		GscObj23* buffer;
-	};
-	static_assert(offsetof(GscObjAsset, buffer) == 0x10);
-	static_assert(sizeof(GscObjAsset) == 24);
-
-	struct ScrLinkerEntry
-	{
-		const GscObj23* obj;
-		uint32_t references;
-		uint32_t generation;
-	};
-	static_assert(sizeof(ScrLinkerEntry) == 16);
-
-	struct ScrLinker
-	{
-		void* context;
-		uint64_t script_memory;
-		ScrLinkerEntry* entries;
-		uint32_t entry_count;
-		uint32_t generation;
-	};
-	static_assert(offsetof(ScrLinker, entry_count) == 24);
-
-	struct custom_gsc_script
-	{
-		std::string data;
-		GscObjAsset* asset;
-		std::string name;
-	};
 	static std::unordered_map<std::uint64_t, custom_gsc_script> custom_gsc_scripts;
 	static std::unordered_map<std::uint64_t, const GscObjAsset*> engine_gsc_scripts;
 
@@ -194,6 +47,13 @@ namespace patches
 
 	static std::uint32_t* gsc_script_memory_pages = nullptr;
 	static std::uint64_t* gsc_script_memory_base = nullptr;
+
+	utils::hook::detour make_game_message_hook;
+	char* make_game_message_stub_iw9(char* a1, char* a2, int a3, const char* a4)
+	{
+		printf("[GScr_MakeGameMessage] %s\n", a4);
+		return game::Core_strcpy_va(a1, a2, a3, a4);
+	}
 
 	bool ensure_custom_region()
 	{
@@ -308,6 +168,9 @@ namespace patches
 		sa.bInheritHandle = TRUE;
 		sa.lpSecurityDescriptor = nullptr;
 
+		static std::mutex spawn_mutex;
+		std::unique_lock spawn_lock(spawn_mutex);
+
 		HANDLE read_pipe = nullptr;
 		HANDLE write_pipe = nullptr;
 		if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
@@ -340,30 +203,44 @@ namespace patches
 		}
 
 		CloseHandle(write_pipe);
+		spawn_lock.unlock();
 
-		char buf[4096];
-		DWORD read = 0;
-		while (ReadFile(read_pipe, buf, sizeof(buf), &read, nullptr) && read > 0)
-		{
-			output.append(buf, read);
-		}
-		CloseHandle(read_pipe);
-
+		const auto deadline = GetTickCount64() + 30000;
 		int exit_code = -1;
-		if (WaitForSingleObject(proc_info.hProcess, 30000) == WAIT_TIMEOUT)
+
+		while (true)
 		{
-			TerminateProcess(proc_info.hProcess, 1);
-			exit_code = -1;
-		}
-		else
-		{
-			DWORD code = 0;
-			if (GetExitCodeProcess(proc_info.hProcess, &code))
+			const auto exited = WaitForSingleObject(proc_info.hProcess, 10) == WAIT_OBJECT_0;
+
+			char buf[4096];
+			DWORD available = 0;
+			DWORD read = 0;
+			while (PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr) && available &&
+				ReadFile(read_pipe, buf, std::min<DWORD>(available, sizeof(buf)), &read, nullptr))
 			{
-				exit_code = static_cast<int>(code);
+				output.append(buf, read);
+			}
+
+			if (exited)
+			{
+				DWORD code = 0;
+				if (GetExitCodeProcess(proc_info.hProcess, &code))
+				{
+					exit_code = static_cast<int>(code);
+				}
+
+				break;
+			}
+
+			if (GetTickCount64() >= deadline)
+			{
+				TerminateProcess(proc_info.hProcess, 1);
+				output += "compiler timed out\n";
+				break;
 			}
 		}
 
+		CloseHandle(read_pipe);
 		CloseHandle(proc_info.hProcess);
 		CloseHandle(proc_info.hThread);
 		return exit_code;
@@ -374,6 +251,7 @@ namespace patches
 		if (data.size() < 0x60 ||
 			*reinterpret_cast<const uint64_t*>(data.data()) != layout->gsc_magic)
 		{
+			printf("custom gsc '%s' is not a compiled script for this game, skipping\n", display_name.data());
 			return;
 		}
 
@@ -407,17 +285,6 @@ namespace patches
 
 		custom_region_cursor += size;
 	}
-
-	struct gsc_compile_job
-	{
-		std::string stem;
-		std::string source_abs;
-		std::string cache_path;
-		std::string cache_no_ext;
-		bool needs_compile = false;
-		int exit_code = 0;
-		std::string acts_output;
-	};
 
 	bool gscc_cache_is_stale(const std::filesystem::path& source, const std::filesystem::path& cache)
 	{
@@ -608,9 +475,9 @@ namespace patches
 		return reinterpret_cast<GscObjAsset*>(header.scriptfile);
 	}
 
-	constexpr uint8_t gsc_import_resolved = 0x10;
+	constexpr uint8_t gsc_import_dev = 0x10;
 	constexpr uint8_t gsc_import_full_namespace = 0x20;
-	constexpr uint8_t gsc_import_kind_method = 5;
+	constexpr uint8_t gsc_import_kind_reference = 5;
 	constexpr uint8_t gsc_export_any_param_count = 0x40;
 	constexpr uint16_t gsc_obj_force_link = 0x2;
 
@@ -638,6 +505,12 @@ namespace patches
 		return { e.name, e.name_space, e.full_name_space, e.cseg_offset, e.param_count, e.flags };
 	}
 
+	bool has_valid_export_table(const GscObjAsset& asset)
+	{
+		const auto* obj = asset.buffer;
+		return obj->export_offset + obj->export_count * sizeof(GscExport23) <= asset.len;
+	}
+
 	std::unordered_set<uint64_t> custom_gsc_export_names;
 
 	void rebuild_custom_gsc_export_names()
@@ -646,14 +519,12 @@ namespace patches
 
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
-			const auto* obj = script.asset->buffer;
-			if (obj->export_offset + obj->export_count * sizeof(GscExport23) > script.asset->len)
+			if (!has_valid_export_table(*script.asset))
 			{
-				printf("[gsc] custom script %llx has bogus export table, its exports are unchecked\n",
-					script.asset->name);
 				continue;
 			}
 
+			const auto* obj = script.asset->buffer;
 			for (uint16_t i = 0; i < obj->export_count; ++i)
 			{
 				custom_gsc_export_names.insert(read_export(obj, i).name);
@@ -684,7 +555,7 @@ namespace patches
 	bool gsc_obj_exports_import(const GscObj23* obj, const GscImport& import)
 	{
 		const auto full_namespace = (import.flags & gsc_import_full_namespace) != 0;
-		const auto is_method = (import.flags & 0xF) == gsc_import_kind_method;
+		const auto is_reference = (import.flags & 0xF) == gsc_import_kind_reference;
 
 		for (uint16_t i = 0; i < obj->export_count; ++i)
 		{
@@ -700,7 +571,7 @@ namespace patches
 				continue;
 			}
 
-			if (is_method || entry.param_count >= import.param_count ||
+			if (is_reference || entry.param_count >= import.param_count ||
 				(entry.flags & gsc_export_any_param_count))
 			{
 				return true;
@@ -729,15 +600,16 @@ namespace patches
 		return false;
 	}
 
-	struct gsc_import_report
-	{
-		uint32_t unresolved;
-		uint32_t builtins;
-	};
-
 	gsc_import_report verify_gsc_imports(const GscObjAsset& asset)
 	{
 		gsc_import_report report{};
+
+		if (!has_valid_export_table(asset))
+		{
+			printf("[gsc] custom script %llx has bogus export table\n", asset.name);
+			++report.unresolved;
+			return report;
+		}
 
 		const auto* obj = asset.buffer;
 		const auto* base = reinterpret_cast<const uint8_t*>(obj);
@@ -757,7 +629,7 @@ namespace patches
 			const auto& import = *reinterpret_cast<const GscImport*>(entry);
 			entry += sizeof(GscImport) + import.num_address * sizeof(uint32_t);
 
-			if (import.flags & gsc_import_resolved)
+			if (import.flags & gsc_import_dev)
 			{
 				continue;
 			}
@@ -884,15 +756,20 @@ namespace patches
 				reinterpret_cast<const uint8_t*>(obj) + obj->include_table);
 			for (uint16_t i = 0; i < obj->includes_count; ++i)
 			{
-				const auto* dep = find_gsc_obj(includes[i]);
+				const auto include = includes[i] & 0x7FFFFFFFFFFFFFFF;
+				const auto* dep = find_gsc_obj(include);
 				if (!dep || !dep->buffer)
+				{
+					printf("[gsc] %s includes missing script %llx\n", script.name.data(), include);
 					deps_ok = false;
+				}
 			}
 		}
 		probing_gsc_includes = false;
 
 		if (!deps_ok)
 		{
+			printf("[gsc] custom scripts not linked: bad or missing includes\n");
 			return result;
 		}
 
@@ -909,13 +786,17 @@ namespace patches
 		}
 
 		if (failed_scripts)
+		{
+			printf("[gsc] custom scripts not linked: %u with unresolved imports\n", failed_scripts);
 			return result;
+		}
 
 		for (const auto& [masked_hash, script] : custom_gsc_scripts)
 		{
 			// a link failure must not raise DEV ERROR 12502
 			if (game::ScrLinker_Link(linker, script.asset->name, false) < 0)
 			{
+				printf("[gsc] linking %s failed, custom scripts unregistered\n", script.name.data());
 				unregister_custom_gsc(linker);
 				return result;
 			}
@@ -936,28 +817,6 @@ namespace patches
 
 		db_get_raw_buffer_hook.invoke<void>(rawfile, buf, size);
 	}
-
-	struct custom_text_slot
-	{
-		const char* prefix;
-		unsigned int id;
-		std::uint64_t name_hash = 0;
-		std::atomic<unsigned int> active{ 0 };
-		unsigned int next = 0;
-		char text[4][256] = {};
-
-		void write(const char* value)
-		{
-			next = (next + 1) & 3;
-			strncpy_s(text[next], value, _TRUNCATE);
-			active.store(next, std::memory_order_release);
-		}
-
-		const char* read()
-		{
-			return text[active.load(std::memory_order_acquire)];
-		}
-	};
 
 	static custom_text_slot custom_text_slots[] = {
 		{ "MP/NEURA_TITLE_",	790 },
@@ -1236,7 +1095,6 @@ namespace patches
 
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
 			batch.add(SETUP_POINTER(gsc_script_memory_pages),
 				"48 85 C9 74 ? 8B 05 ? ? ? ? C1 E0 10 89 01",
@@ -1249,11 +1107,11 @@ namespace patches
 			batch.add(SETUP_POINTER(game::MSG_WriteBits),
 				"44 8B 49 28 45 8B D8 8B 41 18 45 03 C8 C1 E0 03 4C 8B D1 44 3B C8 7E 04 C6 01 01 C3");
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				layout = &t10_layout;
 
-				batch.add(SETUP_POINTER(GameMessageVA_Stub),
+				batch.add(SETUP_POINTER(GameMessageVA_call),
 					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF");
 
 				batch.add(SETUP_POINTER(game::Core_strcpy_va),
@@ -1286,7 +1144,7 @@ namespace patches
 				return;
 			}
 
-			batch.add(SETUP_POINTER(GameMessageVA_Stub),
+			batch.add(SETUP_POINTER(GameMessageVA_call),
 				"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? 00 00 83");
 
 			batch.add(SETUP_POINTER(game::Core_strcpy_va),
@@ -1316,9 +1174,8 @@ namespace patches
 
 		void post_unpack() override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			utils::hook::call(GameMessageVA_Stub, make_game_message_stub_iw9);
+			utils::hook::call(GameMessageVA_call, make_game_message_stub_iw9);
 
 			hook_custom_text();
 
@@ -1333,7 +1190,7 @@ namespace patches
 
 			if (game::Scr_PeekXHashDvar)
 			{
-				if (game_ == "t10-mod"s)
+				if (game::is_t10())
 					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub_t10);
 				else
 					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);

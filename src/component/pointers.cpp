@@ -1,7 +1,6 @@
 #include <std_include.hpp>
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 #include "loader/component_loader.hpp"
 
 class pointers final : public component_interface
@@ -9,15 +8,14 @@ class pointers final : public component_interface
 public:
 	void find_signatures(memory::signature_store& batch) override
 	{
-		static const auto& game_ = identification::game::get_target_game().client_name;
 
-		if (game_ == "t10-mod"s)
+		if (game::is_t10())
 		{
 			find_t10_signatures(batch);
 			return;
 		}
 
-		if (game_ == "sat-mod"s)
+		if (game::is_sat())
 		{
 			find_sat_signatures(batch);
 			return;
@@ -108,7 +106,6 @@ private:
 			"48 89 5C 24 08 57 48 83 EC 20 48 8B D9 B8 01 00 00 00 66 F0 0F C1 05 ? ? ? ? 66 0F BA E0 0E 73 ? "
 			"48 8D 0D ? ? ? ? E8 ? ? ? ? 8B CB 48 B8 ? ? ? ? ? ? ? ? 48 F7 E3");
 
-		// other loaders detour these prologues before we scan, so they resolve through call sites
 		batch.add(SETUP_POINTER(game::Dvar_RegisterBool_IW9),
 			"48 B9 2A B3 5A F4 D4 5F 99 CF 4C 8B CF 45 33 C0 B2 01 E8", SETUP_MOD(add(19).rip()));
 		batch.add(SETUP_POINTER(game::Dvar_RegisterVariant_IW9),

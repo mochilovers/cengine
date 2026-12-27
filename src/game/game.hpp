@@ -7,6 +7,10 @@ namespace game
 	extern uint64_t base_address;
 	void load_base_address();
 
+	bool is_jup();
+	bool is_t10();
+	bool is_sat();
+
 	DvarValue* get_current(dvar_t_IW9* dvar);
 	bool dvar_is_enabled_safe(dvar_t_IW9*);
 

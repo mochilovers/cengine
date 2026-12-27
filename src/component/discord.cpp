@@ -4,7 +4,6 @@
 #include "bots.hpp"
 #include "scheduler.hpp"
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include <utils/string.hpp>
 
@@ -312,16 +311,15 @@ namespace discord
 		{
 			batch.add(SETUP_POINTER(game::Party_GetActiveParty),
 				"80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? 48 8D 05 ? ? ? ? C3 E9");
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "sat-mod"s)
+			if (game::is_sat())
 			{
 				batch.add(SETUP_POINTER(game::Party_CountMembersEvenIfInactive),
 					"48 83 EC 38 45 33 C0 4C 63 D2 4C 8B D9 44 89 44 24 40 44 38 81 ? ? ? ? 75 ? 33 C0 48 83 C4 38 C3 48 63 91");
 				return;
 			}
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				batch.add(SETUP_POINTER(game::Party_CountMembersEvenIfInactive),
 					"48 83 EC 38 45 33 C0 44 8B DA 4C 8B C9 44 89 44 24 40 44 38 81 ? ? ? ? 75 ? 33 C0 48 83 C4 38 C3 4C 63 91");

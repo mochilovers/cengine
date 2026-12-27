@@ -77,6 +77,7 @@
 #include <unordered_set>
 #include <variant>
 #include <random>
+#include <ranges>
 
 #include <gsl/gsl>
 #include <udis86.h>

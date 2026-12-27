@@ -26,7 +26,7 @@ namespace identification::game
 
 	enum iden_game_checksum_type : std::uint8_t
 	{
-		XXH32, NtTimestamp, ImplSpecific
+		XXH32, NtTimestamp, ImplSpecific, NtChecksum
 	};
 
 	struct game_iden_set
@@ -58,6 +58,7 @@ namespace identification::game
 
 	std::uint32_t get_game_xxh32_checksum();
 	std::uint32_t get_game_nt_timestamp();
+	std::uint32_t get_game_nt_checksum();
 	std::uint32_t get_game_impl_specific();
 
 #define DEF_GAME_IMPL_SPECIFIC() \

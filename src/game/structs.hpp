@@ -243,6 +243,18 @@ namespace game
 		THREAD_CONTEXT_COUNT = 0x10,
 	};
 
+	enum keyCatcher_t : int
+	{
+		KEYCATCH_CONSOLE = 1,
+	};
+
+	enum sysEventType_t : int
+	{
+		SE_NONE = 0,
+		SE_KEY = 1,
+		SE_CHAR = 2,
+	};
+
 	enum keyNum_t : int
 	{
 		K_NONE = 0x0,

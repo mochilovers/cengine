@@ -55,6 +55,17 @@ namespace identification::game
 		return timestamp;
 	}
 
+	std::uint32_t get_game_nt_checksum()
+	{
+		static std::uint32_t checksum = []() -> std::uint32_t
+		{
+			utils::nt::library self{};
+			const auto headers = self.get_nt_headers();
+			return headers ? headers->OptionalHeader.CheckSum : 0u;
+		}();
+		return checksum;
+	}
+
 	std::uint32_t get_target_checksum(iden_game_checksum_type type)
 	{
 		switch (type)
@@ -63,6 +74,8 @@ namespace identification::game
 			return get_game_xxh32_checksum();
 		case iden_game_checksum_type::NtTimestamp:
 			return get_game_nt_timestamp();
+		case iden_game_checksum_type::NtChecksum:
+			return get_game_nt_checksum();
 		case iden_game_checksum_type::ImplSpecific:
 			return get_game_impl_specific();
 		default:
@@ -80,12 +93,18 @@ namespace identification::game
 		const game_iden idens[] = { get_jup_game_iden(), get_t10_game_iden(), get_sat_game_iden() };
 		game_iden_target target{};
 
-		for (const auto& iden : idens)
+		for (const auto full_hash : { false, true })
 		{
-			for (const auto& it : iden.game_sets)
+			for (const auto& iden : idens)
 			{
-				if (get_target_checksum(it.game_checksum_type) == it.game_hash)
+				for (const auto& it : iden.game_sets)
 				{
+					if ((it.game_checksum_type == iden_game_checksum_type::XXH32) != full_hash
+						|| get_target_checksum(it.game_checksum_type) != it.game_hash)
+					{
+						continue;
+					}
+
 					target.client_name = iden.client_name;
 					target.game_name = iden.game_name;
 					target.game_version = it.game_version;
@@ -101,10 +120,11 @@ namespace identification::game
 
 		const auto message = std::format(
 			"Unknown game executable:\n{}\n\n"
+			"nt checksum: 0x{:08X}\n"
 			"xxh32: 0x{:08X}\n"
 			"nt timestamp: 0x{:08X}\n\n"
 			"Press Ctrl+C to copy this message.",
-			utils::nt::library{}.get_path().string(), get_game_xxh32_checksum(), get_game_nt_timestamp());
+			utils::nt::library{}.get_path().string(), get_game_nt_checksum(), get_game_xxh32_checksum(), get_game_nt_timestamp());
 
 		printf("[iden] %s\n", message.c_str());
 		MSG_BOX_WARN(message.c_str());

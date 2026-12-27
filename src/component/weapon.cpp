@@ -6,7 +6,6 @@
 
 #include "call_spoofer.hpp"
 
-#include <identification/game.hpp>
 
 #include "scheduler.hpp"
 
@@ -220,13 +219,12 @@ namespace weapon
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
-			if (game_ == "sat-mod"s)
+			if (game::is_sat())
 			{
 				return;
 			}
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				layout = &t10_layout;
 				find_t10_signatures(batch);

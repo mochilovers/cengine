@@ -3,7 +3,6 @@
 #include "command.hpp"
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include "scheduler.hpp"
 
@@ -157,30 +156,6 @@ namespace command
 			return result.ec == std::errc{} && result.ptr == end ? std::optional(hash) : std::nullopt;
 		}
 
-		std::string format_dvar_value(const game::dvar_t_IW9* dvar)
-		{
-			const auto& value = dvar->current;
-			switch (dvar->type)
-			{
-			case game::DVAR_TYPE_BOOL:
-				return value.enabled ? "1" : "0";
-			case game::DVAR_TYPE_FLOAT:
-				return std::format("{}", value.value);
-			case game::DVAR_TYPE_FLOAT_2:
-				return std::format("{} {}", value.vector[0], value.vector[1]);
-			case game::DVAR_TYPE_FLOAT_3:
-				return std::format("{} {} {}", value.vector[0], value.vector[1], value.vector[2]);
-			case game::DVAR_TYPE_FLOAT_4:
-				return std::format("{} {} {} {}", value.vector[0], value.vector[1], value.vector[2], value.vector[3]);
-			case game::DVAR_TYPE_INT:
-				return std::to_string(value.integer);
-			case game::DVAR_TYPE_STRING:
-				return std::format("\"{}\"", value.string ? value.string : "");
-			default:
-				return std::format("0x{:X}", value.unsignedInt64);
-			}
-		}
-
 		std::string dvar_type_name(const game::dvar_t_IW9* dvar)
 		{
 			switch (dvar->type)
@@ -230,7 +205,7 @@ namespace command
 			const auto tokens = tokenize(command);
 			const auto setter = !tokens.empty() && is_dvar_setter(tokens[0].text);
 			const std::size_t name_index = setter ? 1 : 0;
-			if (tokens.size() <= name_index || (!setter && is_registered_command(tokens[0].text)))
+			if (tokens.size() <= name_index || tokens[name_index].text.empty() || (!setter && is_registered_command(tokens[0].text)))
 				return command;
 
 			const auto& [name, begin, end] = tokens[name_index];
@@ -243,24 +218,12 @@ namespace command
 			return command;
 		}
 
-		void execute_console_line(const std::string& line)
-		{
-			if (!can_execute_commands())
-				return;
-
-			std::string prepared;
-			for (const auto& command : split_commands(line))
-				prepared += (prepared.empty() ? "" : ";") + prepare_command(command);
-
-			cbuf_add_text(prepared);
-		}
-
 		void read_console_input()
 		{
 			for (std::string line; std::getline(std::cin, line);)
 			{
 				if (!line.empty())
-					scheduler::once([line] { execute_console_line(line); }, scheduler::main);
+					scheduler::once([line] { execute(line); }, scheduler::main);
 			}
 		}
 
@@ -293,6 +256,30 @@ namespace command
 		utils::thread::create_named_thread("Console Input", read_console_input).detach();
 	}
 
+	std::string format_dvar_value(const game::dvar_t_IW9* dvar)
+	{
+		const auto& value = dvar->current;
+		switch (dvar->type)
+		{
+		case game::DVAR_TYPE_BOOL:
+			return value.enabled ? "1" : "0";
+		case game::DVAR_TYPE_FLOAT:
+			return std::format("{}", value.value);
+		case game::DVAR_TYPE_FLOAT_2:
+			return std::format("{} {}", value.vector[0], value.vector[1]);
+		case game::DVAR_TYPE_FLOAT_3:
+			return std::format("{} {} {}", value.vector[0], value.vector[1], value.vector[2]);
+		case game::DVAR_TYPE_FLOAT_4:
+			return std::format("{} {} {} {}", value.vector[0], value.vector[1], value.vector[2], value.vector[3]);
+		case game::DVAR_TYPE_INT:
+			return std::to_string(value.integer);
+		case game::DVAR_TYPE_STRING:
+			return std::format("\"{}\"", value.string ? value.string : "");
+		default:
+			return std::format("0x{:X}", value.unsignedInt64);
+		}
+	}
+
 	void add_raw(const char* name, void (*callback)())
 	{
 		game::Cmd_AddCommandInternal(name, callback, utils::memory::get_allocator()->allocate<game::cmd_function_s>());
@@ -308,9 +295,16 @@ namespace command
 		handlers[command] = callback;
 	}
 
-	void execute(const std::string& command)
+	void execute(const std::string& line)
 	{
-		cbuf_add_text(prepare_command(command));
+		if (!can_execute_commands())
+			return;
+
+		std::string prepared;
+		for (const auto& command : split_commands(line))
+			prepared += (prepared.empty() ? "" : ";") + prepare_command(command);
+
+		cbuf_add_text(prepared);
 	}
 
 	class component final : public component_interface
@@ -318,9 +312,8 @@ namespace command
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
+			if (game::is_t10() || game::is_sat())
 			{
 				batch.add(SETUP_POINTER(game::SV_CmdsMP_RequestMapRestart),
 					"48 89 5C 24 20 55 56 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? "
@@ -336,7 +329,7 @@ namespace command
 				batch.add(SETUP_POINTER(game::GScr_EndLobby), "4C 8B DC 55 53 57 48 8B EC 48 83 EC ? 48 8B 1D");
 			}
 
-			if (game_ == "sat-mod"s)
+			if (game::is_sat())
 			{
 				static constexpr auto end_lobby_cbuf_text =
 					"B9 24 00 00 00 E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B ? 48 63 83 ? ? ? ? 44 8D ? ? 44 3B 83 ? ? ? ? 7D ? "
@@ -346,7 +339,7 @@ namespace command
 				return;
 			}
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				static constexpr auto end_lobby_cbuf_text =
 					"B9 25 00 00 00 E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 8B ? 48 63 83 ? ? ? ? 44 8D ? ? 44 3B 83 ? ? ? ? 7D ? "

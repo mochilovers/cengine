@@ -22,7 +22,7 @@ namespace memory
 	// Signature store: collect (name, pattern, pointer, mod) entries, then
 	// scan_all() resolves each and writes the result into *pointer.
 	// Results are cached on disk at neura/sig_cache.txt keyed by the game
-	// binary's xxh32 and the (name, pattern) pair, so re-launches skip scanning.
+	// binary's PE checksum and the (name, pattern) pair, so re-launches skip scanning.
 	class signature_store
 	{
 	public:
@@ -235,7 +235,7 @@ namespace memory
 		{
 			if (cache_loaded_) return;
 			cache_loaded_ = true;
-			cache_game_hash_ = identification::game::get_game_xxh32_checksum();
+			cache_game_hash_ = identification::game::get_game_nt_checksum();
 
 			std::string data;
 			if (!utils::io::read_file(cache_path_, &data)) return;

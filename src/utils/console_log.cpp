@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "console_log.hpp"
 
+#include "component/game_console.hpp"
+
 #include <share.h>
 
 namespace utils::console_log
@@ -82,6 +84,7 @@ namespace utils::console_log
 			std::vsnprintf(text.data(), text.size() + 1, format, args);
 			fwrite(text.data(), 1, text.size(), stdout);
 			write_file(text);
+			game_console::print(text);
 		}
 
 		va_end(args);

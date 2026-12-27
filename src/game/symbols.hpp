@@ -57,6 +57,10 @@ namespace game
 	WEAK void(*DB_LoadFastfiles)(const XZoneInfo* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
 	WEAK void(*DB_LoadFastfiles_T10)(const XZoneInfo_T10* zoneInfo, unsigned int zoneCount, unsigned int syncMode) = nullptr;
 
+	WEAK std::uint8_t* DB_FastfileSignedGate = nullptr;
+	WEAK std::uint8_t* DB_ZoneSignatureRequired = nullptr;
+	WEAK std::uint8_t* DB_XPakSignatureCheck = nullptr;
+
 	WEAK int(*DB_IsXAssetDefault)(XAssetType type, std::uint64_t name) = nullptr;
 	WEAK int(*DB_XAssetExists)(XAssetType type, const char* name) = nullptr;
 	WEAK int(*DB_GetRawBuffer)(void* rawfile, char* buf, int size) = nullptr;
@@ -131,6 +135,7 @@ namespace game
 
 	// SV
 	WEAK void(*SV_CmdsMP_RequestMapRestart)(bool load_scripts, bool migrate, bool preserve_time) = nullptr;
+	WEAK void* SV_CmdsMP_StartMapCmd = nullptr;
 	WEAK const char* (*SV_BotGetRandomName)() = nullptr;
 	WEAK int(*Sys_Milliseconds)() = nullptr;
 
@@ -141,6 +146,15 @@ namespace game
 	WEAK void* (*SV_ClientMP_ConnectBot)(void* result, const char* name, const int headModelIndex, const int bodyModelIndex, __int64 lol) = nullptr;
 
 	WEAK void(*R_EndFrame)() = nullptr;
+	WEAK GfxFont* (*R_RegisterFont)(unsigned __int64 name, int height) = nullptr;
+	WEAK int(*R_TextWidth)(const char* text, int max_chars, GfxFont* font, int height) = nullptr;
+	WEAK void(*CL_DrawTextPhysical)(const char* text, int max_chars, GfxFont* font, float x, float y, float x_scale, float y_scale,
+		const float* color, int style) = nullptr;
+	WEAK void(*UI_FillRectPhysical)(float x, float y, float width, float height, const float* color) = nullptr;
+
+	WEAK void(*Sys_QueEvent)(int time, sysEventType_t type, int value, int value2, int ptr_length, void* ptr) = nullptr;
+	WEAK int* keyCatchers = nullptr;
+	WEAK float* scrPlaceFull_realViewportSize = nullptr;
 
 	// variables
 	WEAK CmdArgs(*cmd_args) = nullptr;
@@ -157,6 +171,15 @@ namespace game
 	WEAK const Weapon*(*BG_GetCurrentWeaponForPlayer_sig)(void* weaponMap, const playerState_s* ps) = nullptr;
 	WEAK std::uint8_t(*BG_PlayerLastWeaponHand_sig)(void* weaponMap, playerState_s* ps) = nullptr;
 	WEAK bool(*PM_IsSprinting)(playerState_s* pm) = nullptr;
+
+	WEAK void** bg_weaponDefs = nullptr;
+	WEAK int(*weapon_memcmp)(const void* a, const void* b, std::size_t size) = nullptr;
+	WEAK void* BG_WeaponMemcmpRightSite = nullptr;
+	WEAK void* BG_WeaponMemcmpLeftSite = nullptr;
+	WEAK void* CG_WeaponMemcmpSite = nullptr;
+	WEAK std::uint64_t(*DB_GetXAssetNameHash)(int type, const void* asset) = nullptr;
+	WEAK void* BG_MapWeaponAnimStateToAnimIndex = nullptr;
+	WEAK void* BG_BuildWeaponAnims = nullptr;
 
 	/***************************************************************
 	 * Functions
@@ -221,8 +244,6 @@ namespace game
 
 	WEAK symbol<void(GameModeType gamemode, bool wasGameRunning)> Com_GameMode_SetDesiredGameMode{0x10C88F0};
 	WEAK symbol<GameModeType()> Com_GameMode_GetActiveGameMode{0x10C86E0};
-
-	WEAK symbol<int(const char* text, int max_chars, GfxFont* font)> R_TextWidth{0x1932DA0};
 
 	/*
 	WEAK symbol<void(const char* map, const char* gameType, int clientCount, int agentCount, bool hardcore,

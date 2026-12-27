@@ -2,7 +2,6 @@
 #include "loader/component_loader.hpp"
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include "gsc_builtins.hpp"
 #include "weapon.hpp"
@@ -32,8 +31,6 @@ namespace gsc_builtins
 		};
 
 		constexpr vm_layout jup_layout{ 0xC288, 0xC294, 0x14500, 0x14504, 2000, 3200, 0, 2, 4, 5, 6, 10, hash_scr_jup };
-
-		// builtins receive the VM instance; the script context sits 0x30 into it
 		constexpr vm_layout t10_layout{ 0xC478, 0xC484, 0x16A80, 0x16A84, 2500, 3300, 0x30, 2, 4, 6, 7, 12, hash_scr_t10 };
 
 		const vm_layout* layout = &jup_layout;
@@ -70,22 +67,6 @@ namespace gsc_builtins
 		{
 			static std::vector<game::BuiltinDef> methods;
 			return methods;
-		}
-
-		void nengine_mr(game::scrContext_t*)
-		{
-			game::SV_CmdsMP_RequestMapRestart(true, false, false);
-		}
-
-		void nengine_set_anim(game::scrContext_t* context, game::scr_entref_t)
-		{
-			const auto anim = get_param_int(context, 0);
-			if (!anim)
-			{
-				return;
-			}
-
-			weapon::set_forced_weapon_anim(*anim, get_param_int(context, 1).value_or(0) != 0);
 		}
 
 		std::uint32_t* function_count(void* api)
@@ -324,9 +305,8 @@ namespace gsc_builtins
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s)
+			if (game::is_t10())
 			{
 				layout = &t10_layout;
 
@@ -397,8 +377,21 @@ namespace gsc_builtins
 				return;
 			}
 
-			add_function("nengine_mr", nengine_mr);
-			add_method("nengine_set_anim", nengine_set_anim);
+			add_function("nengine_mr", [](game::scrContext_t*)
+			{
+				game::SV_CmdsMP_RequestMapRestart(true, false, false);
+			});
+
+			add_method("nengine_set_anim", [](game::scrContext_t* context, game::scr_entref_t)
+			{
+				const auto anim = get_param_int(context, 0);
+				if (!anim)
+				{
+					return;
+				}
+
+				weapon::set_forced_weapon_anim(*anim, get_param_int(context, 1).value_or(0) != 0);
+			});
 
 			find_function_hook.create(game::ScrAPI_FindFunction, find_function_stub);
 			find_method_hook.create(game::ScrAPI_FindMethod, find_method_stub);

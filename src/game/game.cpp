@@ -8,6 +8,30 @@
 
 namespace game
 {
+	namespace
+	{
+		bool is_client(const std::string_view name)
+		{
+			static const auto client_name = identification::game::get_target_game().client_name;
+			return client_name == name;
+		}
+	}
+
+	bool is_jup()
+	{
+		return is_client("jup-mod");
+	}
+
+	bool is_t10()
+	{
+		return is_client("t10-mod");
+	}
+
+	bool is_sat()
+	{
+		return is_client("sat-mod");
+	}
+
 	uint64_t base_address;
 
 	void load_base_address()

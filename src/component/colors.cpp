@@ -5,7 +5,6 @@
 #include "scheduler.hpp"
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
@@ -125,9 +124,8 @@ namespace colors
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
+			if (game::is_t10() || game::is_sat())
 			{
 				batch.add(SETUP_POINTER(game::ColorIndex), "80 E9 ?? B8 ?? 00 00 00 0F B6 ?? 80 FA");
 

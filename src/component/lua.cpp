@@ -6,7 +6,6 @@
 #include "lua.hpp"
 
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include <utils/io.hpp>
 
@@ -113,7 +112,7 @@ namespace lua
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			if (identification::game::get_target_game().client_name != "t10-mod"s)
+			if (!game::is_t10())
 			{
 				return;
 			}

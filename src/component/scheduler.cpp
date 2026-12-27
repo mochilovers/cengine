@@ -4,7 +4,6 @@
 #include "call_spoofer.hpp"
 #include "scheduler.hpp"
 #include "game/game.hpp"
-#include <identification/game.hpp>
 
 #include <utils/hook.hpp>
 #include <utils/concurrency.hpp>
@@ -162,17 +161,21 @@ namespace scheduler
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			if (game_ == "t10-mod"s || game_ == "sat-mod"s)
+			if (game::is_t10() || game::is_sat())
 			{
 				batch.add(SETUP_POINTER(game::FenceManager_Frame),
 					"40 53 48 83 EC 30 48 8D 0D ? ? ? ? 48 89 74 24 40 E8 ? ? ? ? 33 DB 84 C0 74 ? "
 					"48 8D 0D ? ? ? ? E8 ? ? ? ? F6 D8 1B C9 83 C1 02");
+
+				batch.add(SETUP_POINTER(game::R_EndFrame), game::is_t10()
+					? "48 83 EC ? 48 8B 15 ? ? ? ? 45 33 D2 4C 8B 0D"
+					: "48 83 EC ? E8 ? ? ? ? 84 C0 75 2F 48 8B 05 ? ? ? ? 48 83 B8 ? ? ? ? 00 74 1E");
 				return;
 			}
 
 			batch.add(SETUP_POINTER(game::FenceManager_Frame), "8B CB E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8b 05 ? ? ? ? 8B", SETUP_MOD(add(8).rip()));
+			batch.add(SETUP_POINTER(game::R_EndFrame), "48 8B 15 ? ? ? ? 45 33 D2 4C 8B 0D");
 		}
 
 		void post_start() override
@@ -190,11 +193,15 @@ namespace scheduler
 
 		void post_unpack() override
 		{
-			//if (game::R_EndFrame)
-			//	r_end_frame_hook.create(game::R_EndFrame, r_end_frame_stub);
+			if (game::R_EndFrame)
+			{
+				r_end_frame_hook.create(game::R_EndFrame, r_end_frame_stub);
+			}
 
 			if (game::FenceManager_Frame)
+			{
 				main_frame_hook.create(game::FenceManager_Frame, main_frame_stub);
+			}
 		}
 
 		void pre_destroy() override
