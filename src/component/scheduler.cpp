@@ -183,7 +183,8 @@ namespace scheduler
 			}
 
 			batch.add(SETUP_POINTER(game::FenceManager_Frame), "8B CB E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8b 05 ? ? ? ? 8B", SETUP_MOD(add(8).rip()));
-			batch.add(SETUP_POINTER(game::R_EndFrame), "48 8B 15 ? ? ? ? 45 33 D2 4C 8B 0D");
+			batch.add(SETUP_POINTER(game::R_EndFrame),
+				"E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 84 C0 74 ? E8 ? ? ? ? 39 3D ? ? ? ? 48 8B D8 7E", GRAB_CALL);
 		}
 
 		void post_start() override
