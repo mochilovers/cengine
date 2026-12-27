@@ -40,7 +40,6 @@ namespace gsc_builtins
 		return hash_fnv(str, 0x79D6530B0BB9B5D1ull);
 	}
 
-	// T10 seeds the first character through a secret salt before hashing the rest
 	constexpr std::uint64_t hash_scr_t10(const std::string_view str)
 	{
 		if (str.empty())
@@ -68,6 +67,8 @@ namespace gsc_builtins
 
 	std::optional<int> get_param_int(game::scrContext_t* context, std::uint32_t index);
 	std::optional<float> get_param_float(game::scrContext_t* context, std::uint32_t index);
+	bool can_read_strings();
+	const char* get_string(game::scrContext_t* context, std::uint32_t index);
 	std::optional<std::string> get_param_string(game::scrContext_t* context, std::uint32_t index);
 
 	void push_int(game::scrContext_t* context, int value);

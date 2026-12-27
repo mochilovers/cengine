@@ -227,6 +227,18 @@ namespace command
 			}
 		}
 
+		void start_console_input()
+		{
+			FILE* stream;
+			static auto started = false;
+			if (started || !GetConsoleWindow() || freopen_s(&stream, "CONIN$", "r", stdin) != 0)
+				return;
+
+			started = true;
+			SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT);
+			utils::thread::create_named_thread("Console Input", read_console_input).detach();
+		}
+
 		void main_handler()
 		{
 			const auto command = utils::string::to_lower(game::Cmd_Argv(0));
@@ -250,10 +262,9 @@ namespace command
 		FILE* stream;
 		freopen_s(&stream, "CONOUT$", "w", stdout);
 		freopen_s(&stream, "CONOUT$", "w", stderr);
-		freopen_s(&stream, "CONIN$", "r", stdin);
 		setvbuf(stdout, nullptr, _IONBF, 0);
 
-		utils::thread::create_named_thread("Console Input", read_console_input).detach();
+		start_console_input();
 	}
 
 	std::string format_dvar_value(const game::dvar_t_IW9* dvar)
@@ -383,6 +394,16 @@ namespace command
 			{
 				game::SV_CmdsMP_RequestMapRestart(true, false, false);
 			});
+
+			if (game::is_jup())
+			{
+				start_console_input();
+
+				add("mainmenu", []()
+				{
+					execute("luiOpenMenu MainMenuOffline");
+				});
+			}
 
 			if (game::is_t10())
 			{

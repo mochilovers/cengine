@@ -7,6 +7,7 @@
 #include "game/game.hpp"
 
 #include <utils/hook.hpp>
+#include <utils/string.hpp>
 
 #include <cwctype>
 #include <ranges>
@@ -29,8 +30,10 @@ namespace usermaps
 
 		std::string map_override;
 		std::string map_before_override;
-		std::string map_reselected_from;
 		std::string game_type_override;
+
+		constexpr auto lobby_settle_time = 20;
+		int lobby_settle_ticks = 0;
 
 		std::shared_mutex usermaps_mutex;
 		std::unordered_map<std::wstring, std::filesystem::path> usermap_files;
@@ -447,28 +450,43 @@ namespace usermaps
 			}, scheduler::main);
 		}
 
-		void keep_lobby_map()
+		bool is_usermap(const std::string& map)
 		{
-			if (map_override.empty() || !game::Com_FrontEnd_IsInFrontEnd || !game::Com_FrontEnd_IsInFrontEnd())
+			std::shared_lock lock(usermaps_mutex);
+			return usermap_files.contains(to_lower(utils::string::convert(map)) + L".ff");
+		}
+
+		void follow_lobby_map()
+		{
+			if (!game::Com_FrontEnd_IsInFrontEnd || !game::Com_FrontEnd_IsInFrontEnd())
 			{
+				lobby_settle_ticks = lobby_settle_time;
 				return;
+			}
+
+			const auto settling = lobby_settle_ticks > 0;
+			if (settling)
+			{
+				--lobby_settle_ticks;
 			}
 
 			const auto current = lobby_map();
-			if (current == map_override)
-			{
-				map_reselected_from.clear();
-				return;
-			}
-
-			if (current.empty() || current == map_reselected_from)
+			const auto custom = is_usermap(current);
+			if (current.empty() || current == map_override || (map_override.empty() && !custom))
 			{
 				return;
 			}
 
-			printf("[map] lobby map changed to '%s', selecting '%s' again\n", current.data(), map_override.data());
-			map_reselected_from = current;
-			select_lobby_map(map_override);
+			if (settling && !map_override.empty())
+			{
+				printf("[map] lobby reset to '%s', selecting '%s' again\n", current.data(), map_override.data());
+				select_lobby_map(map_override);
+				return;
+			}
+
+			printf("[map] '%s' picked in the lobby\n", current.data());
+			map_override = custom ? current : "";
+			game_type_override.clear();
 		}
 	}
 
@@ -577,7 +595,7 @@ namespace usermaps
 				start_map_cmd_hook.create(game::SV_CmdsMP_StartMapCmd, start_map_cmd_detour());
 			}
 
-			scheduler::loop(keep_lobby_map, scheduler::main, 1000ms);
+			scheduler::loop(follow_lobby_map, scheduler::main, 250ms);
 
 			command::add("usermap", []
 			{
@@ -597,7 +615,6 @@ namespace usermaps
 					}
 
 					map_override.clear();
-					map_reselected_from.clear();
 					game_type_override.clear();
 					printf("[map] override off\n");
 					return;
@@ -611,7 +628,7 @@ namespace usermaps
 				}
 
 				map_override = map;
-				map_reselected_from.clear();
+				lobby_settle_ticks = lobby_settle_time;
 				game_type_override = game::Cmd_Argc() > 2 ? game::Cmd_Argv(2) : "";
 				select_lobby_map(map_override);
 				printf("[map] lobby map '%s' selected, wait for the lobby to load it, then start the match\n", map_override.data());

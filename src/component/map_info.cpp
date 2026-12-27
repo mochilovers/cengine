@@ -23,6 +23,7 @@ namespace map_info
 
 		std::vector<usermap> usermaps;
 		bool zones_loaded{};
+		auto map_info_type = static_cast<game::XAssetType>(177);
 
 		std::vector<usermap> find_usermaps()
 		{
@@ -133,7 +134,7 @@ namespace map_info
 			{
 				if (!map.info)
 				{
-					map.info = game::DB_FindXAssetHeader_IW9(static_cast<game::XAssetType>(177), game::iw9::hash_asset(map.name), 0xC).map_info;
+					map.info = game::DB_FindXAssetHeader_IW9(map_info_type, game::iw9::hash_asset(map.name), 0xC).map_info;
 				}
 			}
 
@@ -146,13 +147,18 @@ namespace map_info
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
-			if (!game::is_t10())
+			if (!game::is_t10() && !game::is_sat())
 			{
 				return;
 			}
 
+			if (game::is_sat())
+			{
+				map_info_type = static_cast<game::XAssetType>(172);
+			}
+
 			batch.add(SETUP_POINTER(active_map_table),
-				"48 83 EC 28 0F B6 D1 0F B6 0D ? ? ? ? E8 ? ? ? ? 48 85 C0 74 ? 48 8B 40 18 48 83 C4 28 C3");
+				"33 C9 E8 ? ? ? ? 48 8B D0 48 89 05 ? ? ? ? 48 89 7C 24 30 48 85 D2 74 ? 44 8B 42 08", SETUP_MOD(add(3).rip()));
 
 			batch.add(SETUP_POINTER(can_load_zones),
 				"48 83 EC 28 0F B6 05 ? ? ? ? 90 84 C0 75 2E 0F B6 05 ? ? ? ? 90 84 C0 75 22 E8 ? ? ? ? 84 C0 74 19 "

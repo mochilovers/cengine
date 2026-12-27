@@ -16,6 +16,7 @@ namespace gsc_builtins
 		struct vm_layout
 		{
 			std::uint32_t stack_top;
+			bool stack_top_indirect;
 			std::uint32_t param_count;
 			std::uint32_t function_count;
 			std::uint32_t method_count;
@@ -30,8 +31,9 @@ namespace gsc_builtins
 			std::uint64_t (*hash_name)(std::string_view name);
 		};
 
-		constexpr vm_layout jup_layout{ 0xC288, 0xC294, 0x14500, 0x14504, 2000, 3200, 0, 2, 4, 5, 6, 10, hash_scr_jup };
-		constexpr vm_layout t10_layout{ 0xC478, 0xC484, 0x16A80, 0x16A84, 2500, 3300, 0x30, 2, 4, 6, 7, 12, hash_scr_t10 };
+		constexpr vm_layout jup_layout{ 0xC288, false, 0xC294, 0x14500, 0x14504, 2000, 3200, 0, 2, 4, 5, 6, 10, hash_scr_jup };
+		constexpr vm_layout t10_layout{ 0xC478, false, 0xC484, 0x16A80, 0x16A84, 2500, 3300, 0x30, 2, 4, 6, 7, 12, hash_scr_t10 };
+		constexpr vm_layout sat_layout{ 0x688, true, 0x694, 0x18380, 0x18384, 2700, 3500, 0x10, 2, 4, 6, 7, 12, hash_scr_t10 };
 
 		const vm_layout* layout = &jup_layout;
 
@@ -57,6 +59,11 @@ namespace gsc_builtins
 		utils::hook::detour find_method_hook;
 		utils::hook::detour finalize_hook;
 
+		game::BuiltinDef make_builtin(const std::string_view name, const void* handler)
+		{
+			return { hash_scr(name), adapt_handler(handler), false, 0, std::numeric_limits<std::uint8_t>::max() };
+		}
+
 		std::vector<game::BuiltinDef>& custom_functions()
 		{
 			static std::vector<game::BuiltinDef> functions;
@@ -79,50 +86,48 @@ namespace gsc_builtins
 			return reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(api) + layout->method_count);
 		}
 
-		bool builtins_present(void* api)
+		std::vector<const game::BuiltinDef*> find_missing(void* api, const std::vector<game::BuiltinDef>& defs, utils::hook::detour& find_hook)
 		{
-			for (const auto& def : custom_functions())
+			std::vector<const game::BuiltinDef*> missing;
+			for (const auto& def : defs)
 			{
-				if (!find_function_hook.invoke<std::uint16_t>(api, def.name))
+				if (!find_hook.invoke<std::uint16_t>(api, def.name))
 				{
-					return false;
+					missing.push_back(&def);
 				}
 			}
 
-			for (const auto& def : custom_methods())
-			{
-				if (!find_method_hook.invoke<std::uint16_t>(api, def.name))
-				{
-					return false;
-				}
-			}
-
-			return true;
+			return missing;
 		}
 
 		bool add_collections(void* api)
 		{
-			if (custom_functions().empty() && custom_methods().empty())
+			const auto functions = find_missing(api, custom_functions(), find_function_hook);
+			const auto methods = find_missing(api, custom_methods(), find_method_hook);
+
+			if (functions.empty() && methods.empty())
 			{
 				return false;
 			}
 
-			if (builtins_present(api))
+			if (*function_count(api) + functions.size() > layout->max_functions ||
+				*method_count(api) + methods.size() > layout->max_methods)
 			{
 				return false;
 			}
 
-			if (*function_count(api) + custom_functions().size() > layout->max_functions ||
-				*method_count(api) + custom_methods().size() > layout->max_methods)
+			for (const auto* def : functions)
 			{
-				return false;
+				const game::BuiltinTable table{ def, 1 };
+				game::ScrAPI_AddFunctionCollection(api, &table);
 			}
 
-			const game::BuiltinTable functions{ custom_functions().data(), custom_functions().size() };
-			const game::BuiltinTable methods{ custom_methods().data(), custom_methods().size() };
+			for (const auto* def : methods)
+			{
+				const game::BuiltinTable table{ def, 1 };
+				game::ScrAPI_AddMethodCollection(api, &table);
+			}
 
-			game::ScrAPI_AddFunctionCollection(api, &functions);
-			game::ScrAPI_AddMethodCollection(api, &methods);
 			registered = true;
 			return true;
 		}
@@ -182,14 +187,14 @@ namespace gsc_builtins
 	{
 		if (registered)
 			return;
-		custom_functions().emplace_back(game::BuiltinDef{ hash_scr(name), adapt_handler(reinterpret_cast<const void*>(handler)), 0 });
+		custom_functions().push_back(make_builtin(name, reinterpret_cast<const void*>(handler)));
 	}
 
 	void add_method(const std::string_view name, const method_t handler)
 	{
 		if (registered)
 			return;
-		custom_methods().emplace_back(game::BuiltinDef{ hash_scr(name), adapt_handler(reinterpret_cast<const void*>(handler)), 0 });
+		custom_methods().push_back(make_builtin(name, reinterpret_cast<const void*>(handler)));
 	}
 
 	std::uint32_t get_param_count(game::scrContext_t* context)
@@ -205,8 +210,13 @@ namespace gsc_builtins
 			return nullptr;
 		}
 
-		auto* base = reinterpret_cast<std::uint8_t*>(context);
-		return *reinterpret_cast<game::VariableValue**>(base + layout->stack_top) - index;
+		auto* stack_top = reinterpret_cast<std::uint8_t*>(context) + layout->stack_top;
+		if (layout->stack_top_indirect)
+		{
+			stack_top = *reinterpret_cast<std::uint8_t**>(stack_top);
+		}
+
+		return *reinterpret_cast<game::VariableValue**>(stack_top) - index;
 	}
 
 	value_type get_type(const game::VariableValue& value)
@@ -259,15 +269,36 @@ namespace gsc_builtins
 		}
 	}
 
+	bool can_read_strings()
+	{
+		return game::Scr_GetString || game::SL_ConvertToString;
+	}
+
+	const char* get_string(game::scrContext_t* context, const std::uint32_t index)
+	{
+		if (game::Scr_GetString)
+		{
+			return game::Scr_GetString(context, index);
+		}
+
+		const auto* value = get_param(context, index);
+		if (!value || get_type(*value) != value_type::string || !game::SL_ConvertToString)
+		{
+			return nullptr;
+		}
+
+		return game::SL_ConvertToString(static_cast<game::scr_string_t>(value->u.stringValue));
+	}
+
 	std::optional<std::string> get_param_string(game::scrContext_t* context, const std::uint32_t index)
 	{
 		const auto* value = get_param(context, index);
-		if (!value || get_type(*value) != value_type::string || !game::Scr_GetString)
+		if (!value || get_type(*value) != value_type::string)
 		{
 			return std::nullopt;
 		}
 
-		const auto* string = game::Scr_GetString(context, index);
+		const auto* string = get_string(context, index);
 		if (!string)
 		{
 			return std::nullopt;
@@ -305,6 +336,39 @@ namespace gsc_builtins
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+
+			if (game::is_sat())
+			{
+				layout = &sat_layout;
+
+				batch.add(SETUP_POINTER(game::ScrAPI_AddFunctionCollection),
+					"4C 8B 02 0F 1F 40 00 49 8B 00 8B 91 80 83 01 00", SETUP_MOD(sub(9)));
+
+				batch.add(SETUP_POINTER(game::ScrAPI_AddMethodCollection),
+					"4C 8B 02 0F 1F 40 00 49 8B 00 8B 91 84 83 01 00", SETUP_MOD(sub(9)));
+
+				batch.add(SETUP_POINTER(game::ScrAPI_Finalize),
+					"80 BB 89 83 01 00 00 75 ? 8B 93 84 83 01 00 48 8D 8B C0 A8 00 00", SETUP_MOD(sub(0x32)));
+
+				batch.add(SETUP_POINTER(game::ScrAPI_FindFunction),
+					"44 8B 83 80 83 01 00 48 8D 05 ? ? ? ? 41 B9 10 00 00 00 48 89 44 24 20 48 8B D3", SETUP_MOD(sub(0x3B)));
+
+				batch.add(SETUP_POINTER(game::ScrAPI_FindMethod),
+					"44 8B 83 84 83 01 00 48 8D 05 ? ? ? ? 48 8D 93 C0 A8 00 00", SETUP_MOD(sub(0x36)));
+
+				batch.add(SETUP_POINTER(game::Scr_AddInt),
+					"48 63 FA 48 8B D9 E8 ? ? ? ? 48 8B 8B ? ? ? ? 48 8B 83 ? ? ? ? 48 39 01 74 ? FF 83 ? ? ? ? "
+					"48 83 01 10 48 8B 83 ? ? ? ? 48 8B 5C 24 30 48 8B 08 C6 41 08 07", SETUP_MOD(sub(0xA)));
+
+				batch.add(SETUP_POINTER(game::Scr_AddFloat),
+					"C5 F8 28 F1 48 8B D9 E8 ? ? ? ? 48 8B 8B ? ? ? ? 48 8B 83 ? ? ? ? 48 39 01 74 ? FF 83 ? ? ? ? "
+					"48 83 01 10 48 8B 83 ? ? ? ? 48 8B 08 C5 FA 11 31", SETUP_MOD(sub(0xC)));
+
+				batch.add(SETUP_POINTER(game::Scr_AddString),
+					"48 8B FA 48 8B D9 E8 ? ? ? ? 48 8B 8B ? ? ? ? 48 8B 83 ? ? ? ? 48 39 01 74 ? FF 83 ? ? ? ? "
+					"41 B1 01 48 83 01 10 45 33 C0", SETUP_MOD(sub(0xA)));
+				return;
+			}
 
 			if (game::is_t10())
 			{
