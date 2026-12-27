@@ -168,9 +168,17 @@ namespace scheduler
 					"40 53 48 83 EC 30 48 8D 0D ? ? ? ? 48 89 74 24 40 E8 ? ? ? ? 33 DB 84 C0 74 ? "
 					"48 8D 0D ? ? ? ? E8 ? ? ? ? F6 D8 1B C9 83 C1 02");
 
-				batch.add(SETUP_POINTER(game::R_EndFrame), game::is_t10()
-					? "48 83 EC ? 48 8B 15 ? ? ? ? 45 33 D2 4C 8B 0D"
-					: "48 83 EC ? E8 ? ? ? ? 84 C0 75 2F 48 8B 05 ? ? ? ? 48 83 B8 ? ? ? ? 00 74 1E");
+				if (game::is_t10())
+				{
+					batch.add(SETUP_POINTER(game::R_EndFrame),
+						"E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? 48 8B 74 24 48 84 C0 74", GRAB_CALL);
+				}
+				else
+				{
+					batch.add(SETUP_POINTER(game::R_EndFrame),
+						"84 C0 75 2F 48 8B 05 ? ? ? ? 48 83 B8 ? ? ? ? 00 74 1E", SETUP_MOD(sub(9)));
+				}
+
 				return;
 			}
 

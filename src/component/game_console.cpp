@@ -393,7 +393,7 @@ namespace game_console
 		{
 
 			batch.add(SETUP_POINTER(game::Sys_QueEvent),
-				"48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 41 56 41 57 48 83 EC ? 8B F1 41 8B E9");
+				"57 41 56 41 57 48 83 EC ? 8B F1 41 8B E9 B9", SETUP_MOD(sub(15)));
 			batch.add(SETUP_POINTER(game::R_RegisterFont),
 				"48 89 5C 24 ? 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 ? ? ? ? 8B 35");
 			batch.add(SETUP_POINTER(game::R_TextWidth),
