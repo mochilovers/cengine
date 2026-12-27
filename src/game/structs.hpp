@@ -1248,6 +1248,19 @@ namespace game
 		cmd_function_s svvar;
 	};
 
+	enum SvClientConnectionState : std::uint8_t
+	{
+		CS_FREE = 0,
+		CS_ZOMBIE = 1,
+	};
+
+	struct SvClient
+	{
+		void* __vftable; // 0
+		SvClientConnectionState state; // 8
+	};
+	assert_offsetof(SvClient, state, 8);
+
 	struct gentity_s
 	{
 		__int16 s_number; // 0

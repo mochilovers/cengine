@@ -11,18 +11,15 @@
 #include <utils/string.hpp>
 #include <utils/memory.hpp>
 #include <utils/io.hpp>
-#include <utils/concurrency.hpp>
 #include <utils/thread.hpp>
 
 #include <charconv>
+
 namespace command
 {
 	namespace
 	{
 		std::unordered_map<std::string, std::function<void()>> handlers;
-		utils::concurrency::container<std::queue<std::string>> console_input;
-
-		bool owns_console = false;
 
 		constexpr std::size_t cbuf_text_size = 0x1000;
 		char* cbuf_text = nullptr;
@@ -48,7 +45,7 @@ namespace command
 			cbuf_text[text.size()] = '\n';
 			cbuf_text[text.size() + 1] = '\0';
 
-			// the text goes back afterwards, scripts and other loaders run GScr_EndLobby with the engine's own string
+			// this is so ugly... the text goes back afterwards, scripts and other loaders run GScr_EndLobby normally
 			const auto* strlen_text = utils::hook::extract<const char*>(game::GScr_EndLobby_cbuf_text_strlen);
 			const auto* memcpy_text = utils::hook::extract<const char*>(game::GScr_EndLobby_cbuf_text_memcpy);
 			utils::hook::inject(game::GScr_EndLobby_cbuf_text_strlen, cbuf_text);
@@ -151,23 +148,13 @@ namespace command
 
 		std::optional<std::uint64_t> dvar_hash(const std::string& name)
 		{
-			static constexpr std::string_view hashed_prefix = "#x3";
-			if (!name.starts_with(hashed_prefix))
+			if (!name.starts_with("#x3"))
 				return game::iw9::hash_dvar(name);
 
 			std::uint64_t hash{};
-			const auto* begin = name.data() + hashed_prefix.size();
 			const auto* end = name.data() + name.size();
-			const auto [ptr, ec] = std::from_chars(begin, end, hash, 16);
-			if (begin == end || ec != std::errc{} || ptr != end)
-				return std::nullopt;
-
-			return hash;
-		}
-
-		game::dvar_t_IW9* find_dvar(const std::uint64_t hash)
-		{
-			return game::Dvar_FindVarByName_IW9 ? game::Dvar_FindVarByName_IW9(hash) : nullptr;
+			const auto result = std::from_chars(name.data() + 3, end, hash, 16);
+			return result.ec == std::errc{} && result.ptr == end ? std::optional(hash) : std::nullopt;
 		}
 
 		std::string format_dvar_value(const game::dvar_t_IW9* dvar)
@@ -219,100 +206,62 @@ namespace command
 
 		void report_dvar_after_execution(const std::string& name, const std::uint64_t hash, const bool setter, const bool query)
 		{
-			const auto* dvar = find_dvar(hash);
-			const auto before = dvar ? std::optional(format_dvar_value(dvar)) : std::nullopt;
-
-			scheduler::once([=]()
+			const auto* dvar = game::Dvar_FindVarByName_IW9(hash);
+			scheduler::once([=, before = dvar ? format_dvar_value(dvar) : "<none>"]()
 			{
-				const auto* current = find_dvar(hash);
+				const auto* current = game::Dvar_FindVarByName_IW9(hash);
 				if (!current)
 				{
-					printf(setter ? "unknown dvar: %s\n" : "unknown command or dvar: %s\n", name.data());
+					printf("unknown %s: %s\n", setter ? "dvar" : "command or dvar", name.data());
 					return;
 				}
 
 				const auto after = format_dvar_value(current);
 				const auto type = dvar_type_name(current);
-				if (query)
-					printf("%s = %s [%s]\n", name.data(), after.data(), type.data());
-				else if (before == after)
-					printf("%s = %s [%s] (unchanged)\n", name.data(), after.data(), type.data());
+				if (query || before == after)
+					printf("%s = %s [%s]%s\n", name.data(), after.data(), type.data(), query ? "" : " (unchanged)");
 				else
-					printf("%s: %s -> %s [%s]\n", name.data(), before.value_or("<none>").data(), after.data(), type.data());
+					printf("%s: %s -> %s [%s]\n", name.data(), before.data(), after.data(), type.data());
 			}, scheduler::main);
 		}
 
-		std::string prepare_command(const std::string& command)
+		std::string prepare_command(std::string command)
 		{
 			const auto tokens = tokenize(command);
-			if (tokens.empty())
+			const auto setter = !tokens.empty() && is_dvar_setter(tokens[0].text);
+			const std::size_t name_index = setter ? 1 : 0;
+			if (tokens.size() <= name_index || (!setter && is_registered_command(tokens[0].text)))
 				return command;
 
-			const auto setter = is_dvar_setter(tokens[0].text);
-			if (!setter && is_registered_command(tokens[0].text))
-				return command;
-
-			if (setter && tokens.size() < 2)
-				return command;
-
-			const auto& name = tokens[setter ? 1 : 0];
-			const auto hash = dvar_hash(name.text);
-			if (!hash)
-				return command;
-
-			report_dvar_after_execution(name.text, *hash, setter, !setter && tokens.size() == 1);
-
-			auto prepared = command;
-			prepared.replace(name.begin, name.end - name.begin, std::format("#x3{:X}", *hash));
-			return prepared;
-		}
-
-		void execute_console_input()
-		{
-			std::queue<std::string> lines;
-			console_input.access([&](std::queue<std::string>& input)
+			const auto& [name, begin, end] = tokens[name_index];
+			if (const auto hash = dvar_hash(name))
 			{
-				std::swap(lines, input);
-			});
-
-			for (; !lines.empty(); lines.pop())
-			{
-				if (lines.front().empty())
-					continue;
-
-				std::string prepared;
-				for (const auto& command : split_commands(lines.front()))
-				{
-					if (!prepared.empty())
-						prepared += ';';
-
-					prepared += prepare_command(command);
-				}
-
-				cbuf_add_text(prepared);
-			}
-		}
-
-		bool start_console_reader()
-		{
-			if (!owns_console || !can_execute_commands())
-			{
-				return false;
+				report_dvar_after_execution(name, *hash, setter, !setter && tokens.size() == 1);
+				command.replace(begin, end - begin, std::format("#x3{:X}", *hash));
 			}
 
-			utils::thread::create_named_thread("Console Input", []()
-			{
-				std::string line;
-				while (std::getline(std::cin, line))
-				{
-					console_input.access([&](std::queue<std::string>& input)
-					{
-						input.push(std::move(line));
-					});
-				}
-			}).detach();
+			return command;
+		}
 
-			return true;
+		void execute_console_line(const std::string& line)
+		{
+			if (!can_execute_commands())
+				return;
+
+			std::string prepared;
+			for (const auto& command : split_commands(line))
+				prepared += (prepared.empty() ? "" : ";") + prepare_command(command);
+
+			cbuf_add_text(prepared);
+		}
+
+		void read_console_input()
+		{
+			for (std::string line; std::getline(std::cin, line);)
+			{
+				if (!line.empty())
+					scheduler::once([line] { execute_console_line(line); }, scheduler::main);
+			}
 		}
 
 		void main_handler()
@@ -335,13 +284,13 @@ namespace command
 			return;
 		}
 
-		owns_console = true;
-
 		FILE* stream;
 		freopen_s(&stream, "CONOUT$", "w", stdout);
 		freopen_s(&stream, "CONOUT$", "w", stderr);
 		freopen_s(&stream, "CONIN$", "r", stdin);
 		setvbuf(stdout, nullptr, _IONBF, 0);
+
+		utils::thread::create_named_thread("Console Input", read_console_input).detach();
 	}
 
 	void add_raw(const char* name, void (*callback)())
@@ -431,8 +380,7 @@ namespace command
 
 		void post_start() override
 		{
-			if (owns_console)
-				SetConsoleTitleA("neura engine");
+			SetConsoleTitleA("neura (cicada) engine");
 			printf("neura (cicada) patch started!\n");
 		}
 
@@ -442,11 +390,6 @@ namespace command
 			{
 				game::SV_CmdsMP_RequestMapRestart(true, false, false);
 			});
-
-			if (start_console_reader())
-			{
-				scheduler::loop(execute_console_input, scheduler::main);
-			}
 		}
 	};
 }

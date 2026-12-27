@@ -23,8 +23,6 @@ namespace colors
 
 	namespace
 	{
-		game::dvar_t* r_color_mode = nullptr;
-		
 		std::vector<DWORD> color_table;
 
 		void* rainbow_color_override_addr{};
@@ -93,9 +91,7 @@ namespace colors
 
 		void com_clean_name_stub(const char* in, char* out, const int out_size)
 		{
-			// check that the name is at least 3 char without colors
 			char name[32]{};
-
 			game::Core_strcpy(out, std::min<int>(out_size, sizeof(name)), in);
 
 			utils::string::strip(out, name, std::min<int>(out_size, sizeof(name)));
@@ -135,7 +131,6 @@ namespace colors
 			{
 				batch.add(SETUP_POINTER(game::ColorIndex), "80 E9 ?? B8 ?? 00 00 00 0F B6 ?? 80 FA");
 
-				// T10 keeps one colour per local client behind RB_LookupColor's jump table
 				batch.add(SETUP_POINTER(rainbow_color_override_addr),
 					"83 C0 DD 83 F8 1A 77 ? 48 98 41 0F B6 84 02 ? ? ? ? 45 8B 8C 82 ? ? ? ? 4D 03 CA 41 FF E1 "
 					"49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82",
@@ -157,7 +152,9 @@ namespace colors
 		{
 			// allows colored name in-game
 			if (game::Com_CleanName)
+			{
 				utils::hook::jump(game::Com_CleanName, com_clean_name_stub, true);
+			}
 
 			// patch I_CleanStr
 			utils::hook::jump(game::I_CleanStr, i_clean_str_stub, true);

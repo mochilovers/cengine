@@ -17,60 +17,19 @@ namespace bots
 {
 	namespace
 	{
-		constexpr size_t MAX_BOT_NAME_LENGTH = 31;
-
-		std::vector<std::string> bot_names{};
+		std::unordered_set<std::string> bot_names{};
+		std::unordered_set<std::string> handed_out_names{};
 		bool bot_names_loaded = false;
-		std::vector<std::string> handed_out_names{};
 
 		void* SV_BotGetRandomNameRange = nullptr;
 		utils::hook::detour SV_BotGetRandomNameRange_hook;
 
-		void* bot_name_dedupe_loop = nullptr;
+		game::SvClient** SvClient_ms_clients = nullptr;
+		std::uint32_t* SvClient_ms_clientCount = nullptr;
 
-		struct
-		{
-			void** clients = nullptr;
-			int* client_count = nullptr;
-			std::uint32_t gentity = 0;
-			std::uint32_t gclient = 0;
-			std::uint32_t name = 0;
-
-			bool valid() const
-			{
-				return clients && client_count && gentity && gclient && name;
-			}
-		} client_layout;
-
-		struct dedupe_site
-		{
-			std::uint32_t gentity;
-			std::uint32_t gclient;
-			std::uint32_t name;
-			std::string_view clients_opcode;
-			std::string_view count_opcode;
-			std::uint32_t scan_back;
-		};
-
-		constexpr dedupe_site jup_dedupe_site{ 15, 35, 42, "\x4C\x8D\x25", "\x8B\x1D", 32 };
-		constexpr dedupe_site t10_dedupe_site{ 0x19, 0x3A, 0x47, "\x4C\x8D\x3D", "\x44\x8B\x05", 0x30 };
-		constexpr dedupe_site sat_dedupe_site{ 0x1A, 0x55, 0x5C, "\x4C\x8D\x3D", "\x8B\x3D", 0x30 };
-
-		const dedupe_site* dedupe = &jup_dedupe_site;
-
-		template <typename T>
-		T* find_rip_operand_before(std::uint8_t* site, const std::string_view opcode, const std::uint32_t scan_back)
-		{
-			for (auto* p = site - opcode.size(); p >= site - scan_back; --p)
-			{
-				if (std::memcmp(p, opcode.data(), opcode.size()) == 0)
-				{
-					return memory::scanned_result<void>(p + opcode.size()).rip().as<T*>();
-				}
-			}
-
-			return nullptr;
-		}
+		std::uint32_t client_gentity_offset = 0;
+		std::uint32_t gentity_gclient_offset = 0;
+		std::uint32_t gclient_name_offset = 0;
 
 		void load_bot_data()
 		{
@@ -78,122 +37,71 @@ namespace bots
 			bot_names_loaded = true;
 
 			std::string bots_content;
-			if (!utils::io::read_file("neura/bots.txt", &bots_content) && !utils::io::read_file("bots.txt", &bots_content))
+			for (const auto* path : { "cicada/bots.txt", "neura/bots.txt", "bots.txt" })
 			{
-				return;
+				if (utils::io::read_file(path, &bots_content))
+				{
+					break;
+				}
 			}
 
 			for (auto& name : utils::string::split(bots_content, '\n'))
 			{
 				name = utils::string::replace(name, "\r", "");
-				if (name.size() > MAX_BOT_NAME_LENGTH)
+				if (name.size() > 31)
 				{
-					name.resize(MAX_BOT_NAME_LENGTH);
+					name.resize(31);
 				}
 
 				if (!name.empty())
 				{
-					bot_names.emplace_back(name);
+					bot_names.emplace(name);
 				}
 			}
 
 			printf("loaded %d bot names\n", static_cast<int>(bot_names.size()));
 		}
 
-		bool resolve_client_layout()
+		std::span<game::SvClient*> get_clients()
 		{
-			if (!bot_name_dedupe_loop)
+			if (!SvClient_ms_clients || !SvClient_ms_clientCount)
 			{
-				return false;
+				return {};
 			}
 
-			const auto loop = static_cast<std::uint8_t*>(bot_name_dedupe_loop);
-			client_layout.gentity = *reinterpret_cast<std::uint32_t*>(loop + dedupe->gentity);
-			client_layout.gclient = *reinterpret_cast<std::uint32_t*>(loop + dedupe->gclient);
-			client_layout.name = *reinterpret_cast<std::uint32_t*>(loop + dedupe->name);
-			client_layout.clients = find_rip_operand_before<void*>(loop, dedupe->clients_opcode, dedupe->scan_back);
-			client_layout.client_count = find_rip_operand_before<int>(loop, dedupe->count_opcode, dedupe->scan_back);
-
-			return client_layout.valid();
+			return { SvClient_ms_clients, *SvClient_ms_clientCount };
 		}
 
-		bool client_connected(void* client)
+		bool client_connected(const game::SvClient* client)
 		{
-			return client && static_cast<std::uint8_t*>(client)[8] != 0;
+			return client && client->state != game::CS_FREE;
 		}
 
-		const char* client_name(void* client)
+		std::uint8_t* read_pointer(void* base, const std::uint32_t offset)
+		{
+			return *reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(base) + offset);
+		}
+
+		const char* get_client_name(game::SvClient* client)
 		{
 			if (!client_connected(client))
 			{
 				return nullptr;
 			}
 
-			const auto base = static_cast<std::uint8_t*>(client);
-
-			const auto gentity = *reinterpret_cast<std::uint8_t**>(base + client_layout.gentity);
-			if (!gentity)
-			{
-				return nullptr;
-			}
-
-			const auto gclient = *reinterpret_cast<std::uint8_t**>(gentity + client_layout.gclient);
-			if (!gclient)
-			{
-				return nullptr;
-			}
-
-			return reinterpret_cast<const char*>(gclient + client_layout.name);
-		}
-
-		bool server_running()
-		{
-			static game::dvar_t_IW9* sv_running = nullptr;
-			if (!sv_running)
-			{
-				sv_running = reinterpret_cast<game::dvar_t_IW9*>(game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar("sv_running")));
-			}
-
-			return game::dvar_is_enabled_safe(sv_running);
+			const auto gentity = read_pointer(client, client_gentity_offset);
+			const auto gclient = gentity ? read_pointer(gentity, gentity_gclient_offset) : nullptr;
+			return gclient ? reinterpret_cast<const char*>(gclient + gclient_name_offset) : nullptr;
 		}
 
 		bool name_in_use(const std::string& name)
 		{
-			if (!client_layout.valid() || !server_running())
+			static auto* sv_running = game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar("sv_running"));
+			return game::dvar_is_enabled_safe(sv_running) && std::ranges::any_of(get_clients(), [&](game::SvClient* client)
 			{
-				return false;
-			}
-
-			const auto count = *client_layout.client_count;
-			for (auto i = 0; i < count; ++i)
-			{
-				const auto client = client_layout.clients[i];
-				if (!client)
-				{
-					continue;
-				}
-
-				const auto current = client_name(client);
-				if (current && _stricmp(current, name.data()) == 0)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		bool is_custom_name(const char* name)
-		{
-			return name && std::ranges::any_of(bot_names, [&](const std::string& entry)
-			{
-				return _stricmp(entry.data(), name) == 0;
+				const auto* client_name = get_client_name(client);
+				return client_name && _stricmp(client_name, name.data()) == 0;
 			});
-		}
-
-		bool handed_out(const std::string& name)
-		{
-			return std::ranges::find(handed_out_names, name) != handed_out_names.end();
 		}
 
 		const char* pick_bot_name()
@@ -212,9 +120,9 @@ namespace bots
 			{
 				for (const auto& entry : bot_names)
 				{
-					if (!name_in_use(entry) && !handed_out(entry))
+					if (!name_in_use(entry) && !handed_out_names.contains(entry))
 					{
-						handed_out_names.push_back(entry);
+						handed_out_names.emplace(entry);
 						return utils::string::va("%s", entry.data());
 					}
 				}
@@ -238,11 +146,11 @@ namespace bots
 
 		utils::hook::detour SV_ClientMP_ConnectBot_hook;
 
-		// SAT adds a flag after the xuid
+		// SAT adds a flag after the xuid, so we just template those args
 		template <typename... Args>
 		void* SV_ClientMP_ConnectBot_call(void* result, const char* name, const int headModelIndex, const int bodyModelIndex, Args... args)
 		{
-			if (!is_custom_name(name))
+			if (name && !bot_names.contains(name))
 			{
 				if (const auto custom = pick_bot_name())
 				{
@@ -264,28 +172,17 @@ namespace bots
 		void hide_bot_tag()
 		{
 			auto* dvar = game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar("com_showBotTag"));
-			if (dvar && dvar->current.enabled)
+			if (dvar)
 			{
 				game::Dvar_SetBool_Internal_IW9(dvar, false, 0);
+				dvar->reset.enabled = false;
 			}
 		}
 	}
 
 	int connected_client_count()
 	{
-		if (!client_layout.valid())
-		{
-			return 0;
-		}
-
-		auto connected = 0;
-		const auto count = *client_layout.client_count;
-		for (auto i = 0; i < count; ++i)
-		{
-			connected += client_connected(client_layout.clients[i]) ? 1 : 0;
-		}
-
-		return connected;
+		return static_cast<int>(std::ranges::count_if(get_clients(), client_connected));
 	}
 
 	class component final : public component_interface
@@ -295,15 +192,20 @@ namespace bots
 		{
 			static const auto& game_ = identification::game::get_target_game().client_name;
 
-			// SAT inlines SV_BotGetRandomNameRange, renaming in SV_ClientMP_ConnectBot covers it
 			if (game_ == "sat-mod"s)
 			{
-				dedupe = &sat_dedupe_site;
-
 				batch.add(SETUP_POINTER(game::SV_ClientMP_ConnectBot),
 					"40 88 6C 24 28 48 89 5C 24 20 E8 ? ? ? ? 48 8D 3D ? ? ? ? 8B 48 08 8B C1 C1 E8 10", SETUP_MOD(add(11).rip()));
-				batch.add(SETUP_POINTER(bot_name_dedupe_loop),
-					"4D 8B 04 F7 41 80 78 08 07 0F 85 ? ? ? ? 4D 85 F6 74 ? 49 8B 06 49 8B 88 ? ? ? ? 0F B7 00 66 39 01 0F 84");
+
+				static constexpr auto bot_name_check =
+					"8B 3D ? ? ? ? ? ? ? ? ? ? ? ? 85 FF 0F 8E ? ? ? ? 4C 8D 3D ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? "
+					"4D 8B 04 F7 41 80 78 08 07 0F 85 ? ? ? ? 4D 85 F6 74 ? 49 8B 06 49 8B 88 ? ? ? ? 0F B7 00 66 39 01 0F 84";
+				batch.add(SETUP_POINTER(SvClient_ms_clientCount), bot_name_check, SETUP_MOD(add(2).rip()));
+				batch.add(SETUP_POINTER(SvClient_ms_clients), bot_name_check, SETUP_MOD(add(25).rip()));
+				batch.add(SETUP_OFFSET(client_gentity_offset), bot_name_check, SETUP_OFFSET_MOD(add(67).as<std::uint32_t&>()));
+				batch.add(SETUP_OFFSET(gentity_gclient_offset), bot_name_check, SETUP_OFFSET_MOD(add(126).as<std::uint32_t&>()));
+				batch.add(SETUP_OFFSET(gclient_name_offset), bot_name_check, SETUP_OFFSET_MOD(add(133).as<std::uint32_t&>()));
+
 				return;
 			}
 
@@ -312,41 +214,59 @@ namespace bots
 
 			if (game_ == "t10-mod"s)
 			{
-				dedupe = &t10_dedupe_site;
-
 				batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
 					"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 54 41 56 41 57 48 83 EC 40 "
 					"45 8B F9 4D 8B E0 44 8B F2 8B E9 85 C9 0F 88");
-				batch.add(SETUP_POINTER(bot_name_dedupe_loop),
+
+				static constexpr auto bot_name_check =
+					"44 8B 05 ? ? ? ? ? ? ? ? ? ? ? ? 45 85 C0 0F 8E ? ? ? ? 4C 8D 3D ? ? ? ? ? ? ? ? ? ? ? ? ? ? "
 					"49 8B 14 F7 80 7A 08 ? 0F 85 ? ? ? ? 4D 85 F6 74 ? 49 8B 06 48 8B 8A ? ? ? ? 0F B7 00 66 39 01 "
-					"0F 84 ? ? ? ? 48 8B 82 ? ? ? ? 48 C7 C3 FF FF FF FF 48 8B B8 ? ? ? ? ? ? 48 FF C3 80 BC 1F ? ? ? ? 00 75");
+					"0F 84 ? ? ? ? 48 8B 82 ? ? ? ? 48 C7 C3 FF FF FF FF 48 8B B8 ? ? ? ? ? ? 48 FF C3 80 BC 1F ? ? ? ? 00 75";
+				batch.add(SETUP_POINTER(SvClient_ms_clientCount), bot_name_check, SETUP_MOD(add(3).rip()));
+				batch.add(SETUP_POINTER(SvClient_ms_clients), bot_name_check, SETUP_MOD(add(27).rip()));
+				batch.add(SETUP_OFFSET(client_gentity_offset), bot_name_check, SETUP_OFFSET_MOD(add(66).as<std::uint32_t&>()));
+				batch.add(SETUP_OFFSET(gentity_gclient_offset), bot_name_check, SETUP_OFFSET_MOD(add(99).as<std::uint32_t&>()));
+				batch.add(SETUP_OFFSET(gclient_name_offset), bot_name_check, SETUP_OFFSET_MOD(add(111).as<std::uint32_t&>()));
+
 				return;
 			}
 
+			// JUP
 			batch.add(SETUP_POINTER(SV_BotGetRandomNameRange),
 				"4C 89 44 24 18 53 57 41 55 41 57 48 83 EC 48 45 8B E9 49 8B F8 8B DA 44 8B F9 85 C9 0F 88 ? ? ? ? 48 8B 0D");
-			batch.add(SETUP_POINTER(bot_name_dedupe_loop),
-				"8B C6 49 8B 0C C4 80 79 08 ? 72 ? 48 8B 89 ? ? ? ? 48 85 C9 74 ? 0F B7 07 66 39 01 74 ? 48 8B 89 ? ? ? ? 49 8D 97 ? ? ? ? 48 81 C1 ? ? ? ? E8");
+
+			static constexpr auto bot_name_check =
+				"8B 1D ? ? ? ? 85 DB 0F 8E ? ? ? ? 4C 8D 25 ? ? ? ? ? ? "
+				"8B C6 49 8B 0C C4 80 79 08 ? 72 ? 48 8B 89 ? ? ? ? 48 85 C9 74 ? 0F B7 07 66 39 01 74 ? "
+				"48 8B 89 ? ? ? ? 49 8D 97 ? ? ? ? 48 81 C1 ? ? ? ? E8";
+			batch.add(SETUP_POINTER(SvClient_ms_clientCount), bot_name_check, SETUP_MOD(add(2).rip()));
+			batch.add(SETUP_POINTER(SvClient_ms_clients), bot_name_check, SETUP_MOD(add(17).rip()));
+			batch.add(SETUP_OFFSET(client_gentity_offset), bot_name_check, SETUP_OFFSET_MOD(add(38).as<std::uint32_t&>()));
+			batch.add(SETUP_OFFSET(gentity_gclient_offset), bot_name_check, SETUP_OFFSET_MOD(add(58).as<std::uint32_t&>()));
+			batch.add(SETUP_OFFSET(gclient_name_offset), bot_name_check, SETUP_OFFSET_MOD(add(65).as<std::uint32_t&>()));
 		}
 
 		void post_unpack() override
 		{
-			resolve_client_layout();
 			load_bot_data();
 
 			g_main_mp_shutdowngame_hook.create(game::G_MainMP_ShutdownGame, g_main_mp_shutdowngame_stub);
 
-			if (dedupe == &sat_dedupe_site)
+			if (identification::game::get_target_game().client_name == "sat-mod"s)
+			{
 				SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call<std::uint64_t, bool>);
+			}
 			else
+			{
 				SV_ClientMP_ConnectBot_hook.create(game::SV_ClientMP_ConnectBot, SV_ClientMP_ConnectBot_call<std::uint64_t>);
+			}
 
 			if (SV_BotGetRandomNameRange)
 			{
 				SV_BotGetRandomNameRange_hook.create(SV_BotGetRandomNameRange, SV_BotGetRandomNameRange_stub);
 			}
 
-			scheduler::loop(hide_bot_tag, scheduler::main, 1s);
+			scheduler::once(hide_bot_tag, scheduler::main, 1s);
 		}
 	};
 }
