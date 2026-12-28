@@ -541,12 +541,12 @@ namespace game
 		ScriptFile_S4* scriptfile;
 	};
 
-	struct MapInfo_T10;
+	struct MapInfo;
 
 	union XAssetHeader_IW9
 	{
 		ScriptFile_S4* scriptfile;
-		MapInfo_T10* map_info;
+		MapInfo* map_info;
 	};
 
 	/*
@@ -1214,10 +1214,16 @@ namespace game
 	};
 	static_assert(sizeof(ScriptBundleData_T10) == 0x20);
 
-	struct MapInfo_T10
+	struct MapInfo
 	{
 		std::uint64_t name;
-		const char* strings08[6]; // map name, game types, script folder, script path, const baselines, loading image
+		const char* map_name;
+	};
+	static_assert(sizeof(MapInfo) == 0x10);
+
+	struct MapInfo_T10 : MapInfo
+	{
+		const char* strings10[5]; // game types, script folder, script path, const baselines, loading image
 		void* image;
 		const char* preview_image;
 		const char* unknown48;
@@ -1230,14 +1236,14 @@ namespace game
 	};
 	static_assert(sizeof(MapInfo_T10) == 0xD0);
 
-	struct MapTable_T10
+	struct MapTable
 	{
 		std::uint64_t name;
 		std::uint32_t map_count;
 		std::uint32_t unknown0C;
-		MapInfo_T10** maps;
+		MapInfo** maps;
 	};
-	static_assert(sizeof(MapTable_T10) == 0x18);
+	static_assert(sizeof(MapTable) == 0x18);
 
 	struct CmdArgs
 	{

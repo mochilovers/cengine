@@ -15,10 +15,11 @@ namespace map_info
 		{
 			std::string name;
 			std::string zone;
-			game::MapInfo_T10* info{};
+			game::MapInfo* info{};
 		};
 
-		game::MapTable_T10* (*active_map_table)(bool wait){};
+		game::MapTable* (*get_active_map_table)(bool wait){};
+		game::MapTable** active_map_table{};
 		bool (*can_load_zones)(){};
 
 		std::vector<usermap> usermaps;
@@ -42,52 +43,81 @@ namespace map_info
 			return result;
 		}
 
-		void load_zones()
+		template <typename T>
+		void load_zones(void (*load_fastfiles)(const T*, unsigned int, unsigned int), std::uint32_t T::* zone_index)
 		{
-			usermaps = find_usermaps();
-
-			std::vector<game::XZoneInfo_T10> zones;
+			std::vector<T> zones;
 			for (const auto& map : usermaps)
 			{
 				auto& info = zones.emplace_back();
 				info.name = map.zone.data();
 				info.allocFlags = 1; // stays loaded, same as code_post_gfx
-				info.unknown1C = 0xFFFF;
+				info.*zone_index = 0xFFFF;
 			}
 
 			if (!zones.empty())
 			{
-				game::DB_LoadFastfiles_T10(zones.data(), static_cast<int>(zones.size()), 2);
+				load_fastfiles(zones.data(), static_cast<unsigned int>(zones.size()), 2);
 			}
 
 			printf("[map] %zu usermap load zones\n", zones.size());
 		}
 
-		bool has_map(const game::MapTable_T10* table, const game::MapInfo_T10* info)
+		void load_usermaps()
 		{
-			return std::ranges::any_of(std::span(table->maps, table->map_count), [&](const game::MapInfo_T10* map)
+			usermaps = find_usermaps();
+
+			if (game::is_jup())
+			{
+				load_zones(game::DB_LoadFastfiles, &game::XZoneInfo::unknown14);
+				return;
+			}
+
+			load_zones(game::DB_LoadFastfiles_T10, &game::XZoneInfo_T10::unknown1C);
+		}
+
+		game::MapTable* find_active_map_table()
+		{
+			return game::is_jup() ? *active_map_table : get_active_map_table(false);
+		}
+
+		bool has_symbols()
+		{
+			if (!can_load_zones || !game::DB_FindXAssetHeader_IW9)
+			{
+				return false;
+			}
+
+			return game::is_jup()
+				? active_map_table && game::DB_LoadFastfiles
+				: get_active_map_table && game::DB_LoadFastfiles_T10;
+		}
+
+		bool has_map(const game::MapTable* table, const game::MapInfo* info)
+		{
+			return std::ranges::any_of(std::span(table->maps, table->map_count), [&](const game::MapInfo* map)
 			{
 				return map && ((map->name ^ info->name) & 0x7FFFFFFFFFFFFFFF) == 0;
 			});
 		}
 
-		std::string_view map_prefix(const game::MapInfo_T10* info)
+		std::string_view map_prefix(const game::MapInfo* info)
 		{
-			const std::string_view name = info && info->strings08[0] ? info->strings08[0] : "";
+			const std::string_view name = info && info->map_name ? info->map_name : "";
 			return name.substr(0, name.find('_'));
 		}
 
-		bool is_table_of(const game::MapTable_T10* table, const game::MapInfo_T10* info)
+		bool is_table_of(const game::MapTable* table, const game::MapInfo* info)
 		{
-			return std::ranges::any_of(std::span(table->maps, table->map_count), [&](const game::MapInfo_T10* map)
+			return std::ranges::any_of(std::span(table->maps, table->map_count), [&](const game::MapInfo* map)
 			{
 				return map_prefix(map) == map_prefix(info);
 			});
 		}
 
-		void add_maps(game::MapTable_T10* table)
+		void add_maps(game::MapTable* table)
 		{
-			std::vector<game::MapInfo_T10*> added;
+			std::vector<game::MapInfo*> added;
 			for (const auto& map : usermaps)
 			{
 				if (map.info && !has_map(table, map.info) && is_table_of(table, map.info))
@@ -102,7 +132,7 @@ namespace map_info
 				return;
 			}
 
-			auto* maps = static_cast<game::MapInfo_T10**>(std::malloc(sizeof(game::MapInfo_T10*) * (table->map_count + added.size())));
+			auto* maps = static_cast<game::MapInfo**>(std::malloc(sizeof(game::MapInfo*) * (table->map_count + added.size())));
 			std::ranges::copy(added, std::copy_n(table->maps, table->map_count, maps));
 			std::atomic_thread_fence(std::memory_order_seq_cst);
 			table->maps = maps;
@@ -112,7 +142,7 @@ namespace map_info
 
 		void update()
 		{
-			auto* table = active_map_table(false);
+			auto* table = find_active_map_table();
 			if (!table || !table->maps)
 			{
 				return;
@@ -126,7 +156,7 @@ namespace map_info
 				}
 
 				zones_loaded = true;
-				load_zones();
+				load_usermaps();
 				return;
 			}
 
@@ -147,6 +177,19 @@ namespace map_info
 	public:
 		void find_signatures(memory::signature_store& batch) override
 		{
+			if (game::is_jup())
+			{
+				map_info_type = static_cast<game::XAssetType>(179);
+
+				batch.add(SETUP_POINTER(active_map_table),
+					"45 33 C0 48 8D 54 24 5C B9 B4 00 00 00 E8 ? ? ? ? 48 89 05", SETUP_MOD(add(21).rip()));
+
+				batch.add(SETUP_POINTER(can_load_zones),
+					"48 83 EC 28 0F B6 05 ? ? ? ? 90 84 C0 75 22 E8 ? ? ? ? 84 C0 74 19 "
+					"E8 ? ? ? ? 84 C0 74 10 E8 ? ? ? ? 84 C0 75 07 B0 01 48 83 C4 28 C3");
+				return;
+			}
+
 			if (!game::is_t10() && !game::is_sat())
 			{
 				return;
@@ -157,7 +200,7 @@ namespace map_info
 				map_info_type = static_cast<game::XAssetType>(172);
 			}
 
-			batch.add(SETUP_POINTER(active_map_table),
+			batch.add(SETUP_POINTER(get_active_map_table),
 				"33 C9 E8 ? ? ? ? 48 8B D0 48 89 05 ? ? ? ? 48 89 7C 24 30 48 85 D2 74 ? 44 8B 42 08", SETUP_MOD(add(3).rip()));
 
 			batch.add(SETUP_POINTER(can_load_zones),
@@ -167,7 +210,7 @@ namespace map_info
 
 		void post_unpack() override
 		{
-			if (!active_map_table || !can_load_zones || !game::DB_FindXAssetHeader_IW9 || !game::DB_LoadFastfiles_T10)
+			if (!has_symbols())
 			{
 				return;
 			}
