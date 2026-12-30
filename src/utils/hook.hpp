@@ -15,6 +15,7 @@ namespace utils::hook
 		using Assembler::call;
 		using Assembler::jmp;
 
+		void test_bool(const bool* value);
 		void pushad64();
 		void popad64();
 

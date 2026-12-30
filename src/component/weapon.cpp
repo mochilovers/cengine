@@ -60,10 +60,15 @@ namespace weapon
 		return *reinterpret_cast<void**>(reinterpret_cast<std::uint8_t*>(pm) + pmove_weaponMap_offset);
 	}
 
-	game::PlayerActiveWeaponState* get_weap_state_ptr(game::pmove_t* pm, int index)
+	game::PlayerActiveWeaponState* get_weap_state_ptr(game::playerState_s* ps, int index)
 	{
 		return reinterpret_cast<game::PlayerActiveWeaponState*>(
-			reinterpret_cast<std::uint8_t*>(pm->ps) + pmove_weapState_offset + (index * pmove_weapState_stride));
+			reinterpret_cast<std::uint8_t*>(ps) + pmove_weapState_offset + (index * pmove_weapState_stride));
+	}
+
+	game::PlayerActiveWeaponState* get_weap_state_ptr(game::pmove_t* pm, int index)
+	{
+		return get_weap_state_ptr(pm->ps, index);
 	}
 
 	game::PlayerActiveWeaponState get_weap_state(game::pmove_t* pm, int index)

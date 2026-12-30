@@ -1951,7 +1951,9 @@ namespace game
 	// =========================================================================
 	struct pml_t
 	{
-		char _pad000[0x64];                          // 0x000
+		char _pad000[0x2C];
+		float impact_speed;                         // 0x02C (Jup)
+		char _pad030[0x34];
 		unsigned int holdrand;                       // 0x064
 	};
 

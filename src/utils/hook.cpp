@@ -188,6 +188,14 @@ namespace utils::hook
 		});
 	}
 
+	void assembler::test_bool(const bool* value)
+	{
+		push(rax);
+		mov(rax, reinterpret_cast<std::uintptr_t>(value));
+		cmp(byte_ptr(rax), 0);
+		pop(rax);
+	}
+
 	void assembler::pushad64()
 	{
 		this->push(rax);
@@ -548,7 +556,7 @@ namespace utils::hook
 
 		if (err_result != asmjit::ErrorCode::kErrorOk)
 		{
-			printf("ASMJIT ERROR: %s\n", asmjit::DebugUtils::errorAsString(err_result));
+			throw std::runtime_error(asmjit::DebugUtils::errorAsString(err_result));
 		}
 
 		return result;
@@ -620,6 +628,10 @@ namespace utils::hook
 	void* follow_branch(void* address)
 	{
 		auto* const data = static_cast<uint8_t*>(address);
+		// Short JMP and Jcc use a signed displacement from the end of the instruction.
+		if (*data == 0xEB || (*data >= 0x70 && *data <= 0x7F))
+			return data + 2 + *reinterpret_cast<const std::int8_t*>(data + 1);
+
 		if (*data != 0xE8 && *data != 0xE9)
 		{
 			throw std::runtime_error("No branch instruction found");
