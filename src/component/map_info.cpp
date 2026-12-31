@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
 
+#include "gsc_builtins.hpp"
 #include "scheduler.hpp"
 
 #include "game/game.hpp"
@@ -216,6 +217,12 @@ namespace map_info
 			}
 
 			scheduler::loop(update, scheduler::main, 100ms);
+
+			gsc_builtins::add_function("nengine_usermap_loaded", [](game::scrContext_t* context)
+			{
+				const auto name = gsc_builtins::get_param_string(context, 0);
+				gsc_builtins::push_int(context, name && std::ranges::contains(usermaps, *name, &usermap::name));
+			});
 		}
 	};
 }

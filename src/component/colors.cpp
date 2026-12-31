@@ -106,16 +106,40 @@ namespace colors
 			return string;
 		}
 
-		utils::hook::detour color_index_hook;
-		std::int64_t color_index_stub(char a1)
+		void update_rainbow_color()
 		{
 			if (rainbow_color_override_addr)
 			{
 				const auto rgb = hsv_to_rgb({ static_cast<uint8_t>((game::Sys_Milliseconds() / 30) % 256), 255, 255 });
 				std::fill_n(static_cast<DWORD*>(rainbow_color_override_addr), rainbow_color_slots, 0xFF000000u | rgb);
 			}
+		}
 
+		utils::hook::detour color_index_hook;
+		std::int64_t color_index_stub(char a1)
+		{
+			update_rainbow_color();
 			return call_spoofer::spoof_hook_invoke<std::int64_t>(color_index_hook, a1);
+		}
+
+		struct text_layout
+		{
+			char pad0000[9];
+			char text[1];
+		};
+
+		bool (*text_layout_is_current)(const text_layout* layout, const void* params){};
+
+		utils::hook::detour text_layout_is_current_hook;
+		bool text_layout_is_current_stub(const text_layout* layout, const void* params)
+		{
+			if (std::strstr(layout->text, "^:"))
+			{
+				update_rainbow_color();
+				return false;
+			}
+
+			return text_layout_is_current_hook.invoke<bool>(layout, params);
 		}
 	}
 
@@ -134,6 +158,13 @@ namespace colors
 					"49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82 ? ? ? ? 89 02 C3 49 63 C0 41 8B 84 82",
 					SETUP_MOD(add(0x44).based_rel()));
 				rainbow_color_slots = 2;
+
+				if (game::is_t10())
+				{
+					batch.add(SETUP_POINTER(text_layout_is_current),
+						"48 89 5C 24 08 57 48 83 EC 20 0F B6 42 0C 48 8B DA 48 8B F9 38 41 08 0F 85 ? ? ? ? 4C 8B 42 10 49 2B C8");
+				}
+
 				return;
 			}
 
@@ -159,6 +190,11 @@ namespace colors
 
 			// force new colors
 			color_index_hook.create(game::ColorIndex, color_index_stub);
+
+			if (text_layout_is_current)
+			{
+				text_layout_is_current_hook.create(text_layout_is_current, text_layout_is_current_stub);
+			}
 
 			// add colors
 			add(0, 0, 0);		// ^0 black (original)

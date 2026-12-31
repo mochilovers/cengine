@@ -15,9 +15,8 @@
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 
-#include <resource.hpp>
-
 #include <inttypes.h>
+#include <intrin.h>
 
 namespace patches
 {
@@ -31,8 +30,9 @@ namespace patches
 		void* DB_GetRawBuffer_call{};
 	}
 
-	constexpr game_layout jup_layout{ 0x00000A0D4353478Bull, static_cast<game::XAssetType>(69), "-g mwiii", false, "neura/custom_scripts/compiled", 0x64F0, 0x4B32 };
-	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), "-g bo6 -p bo6 -DBO6", true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
+	constexpr game_layout jup_layout{ 0x00000A0D4353478Bull, static_cast<game::XAssetType>(69), { cinnabar::game::jup, nullptr }, false, "neura/custom_scripts/compiled", 0x64F0, 0x4B32 };
+	constexpr game_layout t10_layout{ 0x00000A0D43534714ull, static_cast<game::XAssetType>(66), { cinnabar::game::bo6, "BO6" }, true, "neura/custom_scripts/compiled/t10", 0x7500, 0x4B4A };
+	constexpr game_layout sat_layout{ 0x00000A0D4353471Aull, static_cast<game::XAssetType>(64), { cinnabar::game::bo7, "BO7" }, true, "neura/custom_scripts/compiled/sat", 0x7D58, 0, 8, 0x400000, 0x4ADA8, 0x4AE50 };
 
 	const game_layout* layout = &jup_layout;
 
@@ -77,7 +77,7 @@ namespace patches
 		}
 
 		const auto reserved = static_cast<uint64_t>(pages) << 16;
-		const auto region_end = base + reserved;
+		const auto region_end = base + reserved - layout->script_memory_tail;
 		custom_region_base = reinterpret_cast<uint8_t*>(region_end - custom_region_size);
 
 		if (!VirtualAlloc(custom_region_base, custom_region_size, MEM_COMMIT, PAGE_READWRITE))
@@ -95,155 +95,6 @@ namespace patches
 
 		custom_region_cursor = custom_region_base;
 		return true;
-	}
-
-	bool extract_resource(int id, const std::string& out_path)
-	{
-		const auto self = utils::nt::library::get_by_address(reinterpret_cast<void*>(&extract_resource));
-		auto* const mod = self.get_handle();
-
-		auto* const res = FindResourceA(mod, MAKEINTRESOURCEA(id), reinterpret_cast<LPCSTR>(RT_RCDATA));
-		if (!res)
-			return false;
-
-		const auto res_size = SizeofResource(mod, res);
-		if (res_size == 0)
-			return false;
-
-		std::error_code ec;
-		if (std::filesystem::exists(out_path, ec) &&
-			std::filesystem::file_size(out_path, ec) == res_size && !ec)
-		{
-			return true;
-		}
-
-		auto* const handle = LoadResource(mod, res);
-		if (!handle)
-			return false;
-
-		auto* const ptr = LockResource(handle);
-		if (!ptr)
-			return false;
-
-		if (!utils::io::write_file(out_path, std::string(static_cast<const char*>(ptr), res_size)))
-		{
-			printf("[gsc] failed to write %s\n", out_path.data());
-			return false;
-		}
-
-		//printf("[gsc] extracted %s (%u bytes)\n", out_path.data(), res_size);
-		return true;
-	}
-
-	bool ensure_acts_tools()
-	{
-		static bool ok_once = false;
-		if (ok_once)
-			return true;
-
-		utils::io::create_directory("neura/tools");
-
-		if (extract_resource(RES_ACTS_EXE, "neura/tools/acts.exe") &&
-			extract_resource(RES_ACTS_COMMON_DLL, "neura/tools/acts-common.dll"))
-		{
-			ok_once = true;
-			return true;
-		}
-
-		return false;
-	}
-
-	int run_acts_compile(const std::string& source_abs, const std::string& out_abs_no_ext,
-		const std::string& asset_name, std::string& output)
-	{
-		std::error_code ec;
-		const auto acts_abs = std::filesystem::absolute("neura/tools/acts.exe", ec).string();
-		const auto tools_dir = std::filesystem::absolute("neura/tools", ec).string();
-
-		std::string cmd = "\"" + acts_abs + "\" gscc \"" + source_abs + "\" -o \"" +
-			out_abs_no_ext + "\" " + layout->acts_target + " --name \"" + asset_name + "\"";
-
-		SECURITY_ATTRIBUTES sa{};
-		sa.nLength = sizeof(sa);
-		sa.bInheritHandle = TRUE;
-		sa.lpSecurityDescriptor = nullptr;
-
-		static std::mutex spawn_mutex;
-		std::unique_lock spawn_lock(spawn_mutex);
-
-		HANDLE read_pipe = nullptr;
-		HANDLE write_pipe = nullptr;
-		if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
-		{
-			printf("[gsc] CreatePipe failed (%lu)\n", GetLastError());
-			return -1;
-		}
-
-		SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
-
-		STARTUPINFOA startup{};
-		startup.cb = sizeof(startup);
-		startup.dwFlags = STARTF_USESTDHANDLES;
-		startup.hStdOutput = write_pipe;
-		startup.hStdError = write_pipe;
-		startup.hStdInput = nullptr;
-
-		PROCESS_INFORMATION proc_info{};
-
-		std::string cmd_mutable = cmd;
-		const BOOL spawned = CreateProcessA(nullptr, cmd_mutable.data(), nullptr, nullptr, TRUE,
-			CREATE_NO_WINDOW, nullptr, tools_dir.c_str(), &startup, &proc_info);
-
-		if (!spawned)
-		{
-			printf("[gsc] CreateProcessA failed for acts (%lu)\n", GetLastError());
-			CloseHandle(read_pipe);
-			CloseHandle(write_pipe);
-			return -1;
-		}
-
-		CloseHandle(write_pipe);
-		spawn_lock.unlock();
-
-		const auto deadline = GetTickCount64() + 30000;
-		int exit_code = -1;
-
-		while (true)
-		{
-			const auto exited = WaitForSingleObject(proc_info.hProcess, 10) == WAIT_OBJECT_0;
-
-			char buf[4096];
-			DWORD available = 0;
-			DWORD read = 0;
-			while (PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr) && available &&
-				ReadFile(read_pipe, buf, std::min<DWORD>(available, sizeof(buf)), &read, nullptr))
-			{
-				output.append(buf, read);
-			}
-
-			if (exited)
-			{
-				DWORD code = 0;
-				if (GetExitCodeProcess(proc_info.hProcess, &code))
-				{
-					exit_code = static_cast<int>(code);
-				}
-
-				break;
-			}
-
-			if (GetTickCount64() >= deadline)
-			{
-				TerminateProcess(proc_info.hProcess, 1);
-				output += "compiler timed out\n";
-				break;
-			}
-		}
-
-		CloseHandle(read_pipe);
-		CloseHandle(proc_info.hProcess);
-		CloseHandle(proc_info.hThread);
-		return exit_code;
 	}
 
 	void place_custom_gsc(std::string data, const std::string& display_name)
@@ -296,7 +147,7 @@ namespace patches
 
 		const auto source_time = std::filesystem::last_write_time(source, ec);
 		const auto cache_time = std::filesystem::last_write_time(cache, ec);
-		return ec || source_time > cache_time;
+		return ec || source_time > cache_time || gsc_compiler::build_time() > cache_time;
 	}
 
 	void run_compile_jobs(std::vector<gsc_compile_job>& jobs)
@@ -312,16 +163,6 @@ namespace patches
 
 		if (pending.empty())
 		{
-			return;
-		}
-
-		if (!ensure_acts_tools())
-		{
-			for (auto* job : pending)
-			{
-				job->exit_code = -1;
-			}
-
 			return;
 		}
 
@@ -346,8 +187,13 @@ namespace patches
 
 					auto* job = pending[index];
 					printf("[gsc] compiling %s.gsc\n", job->stem.data());
-					job->exit_code = run_acts_compile(job->source_abs, job->cache_no_ext,
-						"custom_scripts/" + job->stem + ".gsc", job->acts_output);
+					auto compiled = gsc_compiler::compile(layout->compile_target, job->source,
+						"custom_scripts/" + job->stem + ".gsc");
+					job->error = std::move(compiled.error);
+					if (job->error.empty() && !utils::io::write_file(job->cache_path, compiled.bytecode))
+					{
+						job->error = std::format("cannot write {}", job->cache_path);
+					}
 				}
 			});
 		}
@@ -429,9 +275,8 @@ namespace patches
 
 			gsc_compile_job job;
 			job.stem = stem;
-			job.source_abs = std::filesystem::absolute(entry, ec).string();
+			job.source = entry;
 			job.cache_path = compiled_dir + "/" + stem + ".gscc";
-			job.cache_no_ext = std::filesystem::absolute(std::filesystem::path(compiled_dir) / stem, ec).string();
 			job.needs_compile = gscc_cache_is_stale(entry, job.cache_path);
 			jobs.push_back(std::move(job));
 		}
@@ -440,19 +285,10 @@ namespace patches
 
 		for (auto& job : jobs)
 		{
-			for (const auto& line : utils::string::split(job.acts_output, '\n'))
+			if (!job.error.empty())
 			{
-				if (line.empty()) continue;
-				if (line.find("Atian tools") != std::string::npos) continue;
-				if (line.find("Can't use updater") != std::string::npos) continue;
-				printf("acts: %s\n", line.data());
-			}
-
-			std::error_code cec;
-			if (job.exit_code != 0 || !std::filesystem::exists(job.cache_path, cec))
-			{
-				printf("[gsc] compile FAILED for %s.gsc\n", job.stem.data());
-				std::filesystem::remove(job.cache_path, cec);
+				printf("[gsc] compile FAILED for %s\n", job.error.data());
+				std::filesystem::remove(job.cache_path, ec);
 				continue;
 			}
 
@@ -600,6 +436,12 @@ namespace patches
 		return false;
 	}
 
+	const char* custom_gsc_name(const uint64_t name)
+	{
+		const auto itr = custom_gsc_scripts.find(name & 0x7FFFFFFFFFFFFFFF);
+		return itr != custom_gsc_scripts.end() ? itr->second.name.data() : "?";
+	}
+
 	gsc_import_report verify_gsc_imports(const GscObjAsset& asset)
 	{
 		gsc_import_report report{};
@@ -646,6 +488,7 @@ namespace patches
 				if (gsc_builtins::builtins_ready() &&
 					!gsc_builtins::find_builtin(import.name, kind == 9 || kind == 0xB))
 				{
+					printf("[gsc] %s uses unknown builtin %llx\n", custom_gsc_name(asset.name), import.name);
 					++report.unresolved;
 					continue;
 				}
@@ -659,6 +502,8 @@ namespace patches
 				continue;
 			}
 
+			printf("[gsc] %s has unresolved import %llx::%llx params=%u\n",
+				custom_gsc_name(asset.name), import.name_space, import.name, import.param_count);
 			++report.unresolved;
 		}
 
@@ -673,18 +518,20 @@ namespace patches
 			flags, (flags & gsc_obj_force_link) ? "yes" : "no");
 	}
 
-	utils::hook::detour db_find_x_asset_header_hook;
-	game::RawFile_IW9* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
-	{
-		auto* asset_header = db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(
-			type, name, a3, createDefault);
+	thread_local gsc_link_state current_gsc_link{};
 
+	utils::hook::detour db_find_x_asset_header_hook;
+	game::RawFile_IW9* override_gsc_header(game::XAssetType type, uint64_t name, game::RawFile_IW9* asset_header)
+	{
 		if (type != layout->gsc_asset_type)
 		{
 			return asset_header;
 		}
 
 		const auto masked = name & 0x7FFFFFFFFFFFFFFF;
+		current_gsc_link.lookup_name = masked;
+		current_gsc_link.lookup_asset = reinterpret_cast<const GscObjAsset*>(asset_header);
+
 		const auto custom_itr = custom_gsc_scripts.find(masked);
 		if (custom_itr != custom_gsc_scripts.end())
 		{
@@ -694,7 +541,15 @@ namespace patches
 		auto* miss_asset = reinterpret_cast<GscObjAsset*>(asset_header);
 		if ((!miss_asset || !miss_asset->buffer) && !probing_gsc_includes)
 		{
-			printf("gscobj miss: %llx\n", masked);
+			printf("gscobj miss: %llx", masked);
+			void* frames[16]{};
+			const auto count = RtlCaptureStackBackTrace(1, 16, frames, nullptr);
+			const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+			for (auto i = 0; i < count; ++i)
+			{
+				printf(" %llx", static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(frames[i]) - base));
+			}
+			printf("\n");
 		}
 
 		if (miss_asset && miss_asset->buffer)
@@ -703,6 +558,46 @@ namespace patches
 		}
 
 		return asset_header;
+	}
+
+	game::RawFile_IW9* db_find_x_asset_header_stub(game::XAssetType type, uint64_t name, __int64 a3, int createDefault)
+	{
+		return override_gsc_header(type, name,
+			db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(type, name, a3, createDefault));
+	}
+
+	game::RawFile_IW9* db_find_x_asset_header_stub_sat(game::XAssetType type, uint64_t name, int createDefault)
+	{
+		return override_gsc_header(type, name,
+			db_find_x_asset_header_hook.invoke<game::RawFile_IW9*>(type, name, createDefault));
+	}
+
+	void* scr_linker_append_error{};
+
+	// the engine formats the reason of a failed link, then drops it
+	utils::hook::detour scr_linker_append_error_hook;
+	void scr_linker_append_error_stub(char* errors, const char* fmt, void* arg1, void* arg2, void* arg3)
+	{
+		const auto length = std::strlen(errors);
+		scr_linker_append_error_hook.invoke<void>(errors, fmt, arg1, arg2, arg3);
+		printf("[gsc] link: %s", errors + length);
+
+		const auto& link = current_gsc_link;
+		printf("[gsc] link of %llx from %llx, last lookup %llx asset %p", link.name, link.caller, link.lookup_name, link.lookup_asset);
+		if (link.lookup_asset && link.lookup_asset->buffer)
+		{
+			const auto* data = reinterpret_cast<const uint64_t*>(link.lookup_asset->buffer);
+			printf(" name %llx len %x buffer %p data %016llx %016llx", link.lookup_asset->name, link.lookup_asset->len, data, data[0], data[1]);
+		}
+		printf("\n");
+	}
+
+	utils::hook::detour scr_linker_link_hook;
+	int scr_linker_link_stub(void* linker, const uint64_t name, const bool errors_are_fatal)
+	{
+		const auto base = reinterpret_cast<std::uint64_t>(GetModuleHandleA(nullptr));
+		current_gsc_link = { name, reinterpret_cast<std::uint64_t>(_ReturnAddress()) - base, 0, nullptr };
+		return scr_linker_link_hook.invoke<int>(linker, name, errors_are_fatal);
 	}
 
 	utils::hook::detour link_forced_includes_hook;
@@ -723,8 +618,37 @@ namespace patches
 		linker->entry_count = static_cast<uint32_t>(end - begin);
 	}
 
-	__int64 link_forced_includes_stub(ScrLinker* linker, bool errors_are_fatal)
+	// SAT links its client scripts through the same function, only the server linker may take custom scripts
+	bool is_server_linker(const void* linker)
 	{
+		if (!layout->context_linker)
+		{
+			return true;
+		}
+
+		if (!game::scr_server_context || !*game::scr_server_context)
+		{
+			return false;
+		}
+
+		const auto* context = reinterpret_cast<const uint8_t*>(*game::scr_server_context);
+		if (const auto* parent = *reinterpret_cast<const uint8_t* const*>(context + layout->context_parent))
+		{
+			context = parent;
+		}
+
+		return linker == context + layout->context_linker;
+	}
+
+	__int64 link_forced_includes_stub(void* linker, bool errors_are_fatal)
+	{
+		if (!is_server_linker(linker))
+		{
+			return link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
+		}
+
+		auto* const linker_state = reinterpret_cast<ScrLinker*>(static_cast<uint8_t*>(linker) + layout->linker_state_offset);
+
 		custom_gsc_scripts.clear();
 		engine_gsc_scripts.clear();
 		custom_gsc_allocator.clear();
@@ -738,7 +662,7 @@ namespace patches
 		load_custom_gsc_scripts();
 
 		const auto result = link_forced_includes_hook.invoke<__int64>(linker, errors_are_fatal);
-		if (linker->entry_count == 0)
+		if (linker_state->entry_count == 0)
 			return result;
 
 		auto deps_ok = true;
@@ -797,7 +721,7 @@ namespace patches
 			if (game::ScrLinker_Link(linker, script.asset->name, false) < 0)
 			{
 				printf("[gsc] linking %s failed, custom scripts unregistered\n", script.name.data());
-				unregister_custom_gsc(linker);
+				unregister_custom_gsc(linker_state);
 				return result;
 			}
 		}
@@ -912,7 +836,7 @@ namespace patches
 
 		for (auto& slot : custom_text_slots)
 		{
-			if (index == slot.id)
+			if (index == slot.id && slot.written.load(std::memory_order_acquire))
 			{
 				*outName = slot.read();
 				return true;
@@ -926,7 +850,10 @@ namespace patches
 	{
 		if (game::NetConstStrings_GetNameFromIndexPlusOne)
 		{
-			NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
+			if (game::is_sat())
+				NetConstStrings_GetNameFromIndexPlusOne_hook.create_at_callers(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
+			else
+				NetConstStrings_GetNameFromIndexPlusOne_hook.create(game::NetConstStrings_GetNameFromIndexPlusOne, NetConstStrings_GetNameFromIndexPlusOne);
 		}
 
 		if (game::NetConstStrings_GetIndexPlusOneFromName)
@@ -967,7 +894,13 @@ namespace patches
 			return {};
 		}
 
-		const std::string dvar_name = game::Scr_GetString(context, index);
+		const auto* string = gsc_builtins::get_string(context, index);
+		if (!string)
+		{
+			return {};
+		}
+
+		const std::string dvar_name = string;
 		if (const auto cached = cached_names.find(dvar_name); cached != cached_names.end())
 		{
 			return cached->second;
@@ -1107,17 +1040,8 @@ namespace patches
 			batch.add(SETUP_POINTER(game::MSG_WriteBits),
 				"44 8B 49 28 45 8B D8 8B 41 18 45 03 C8 C1 E0 03 4C 8B D1 44 3B C8 7E 04 C6 01 01 C3");
 
-			if (game::is_t10())
+			if (game::is_t10() || game::is_sat())
 			{
-				layout = &t10_layout;
-
-				batch.add(SETUP_POINTER(GameMessageVA_call),
-					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF");
-
-				batch.add(SETUP_POINTER(game::Core_strcpy_va),
-					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF",
-					GRAB_CALL);
-
 				// other loaders detour this prologue before we scan
 				batch.add(SETUP_POINTER(game::G_MainMP_ShutdownGame),
 					"E8 ? ? ? ? 40 0F B6 CF E8 ? ? ? ? 65 48 8B 04 25 58 00 00 00", SETUP_MOD(add(10).rip()));
@@ -1125,6 +1049,44 @@ namespace patches
 				batch.add(SETUP_POINTER(game::DB_GetRawBuffer),
 					"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 90 00 00 00 "
 					"48 8B EA 48 8B F9 BA 00 00 02 00 48 8D 4C 24 20 41 8B D8 E8 ? ? ? ? 8B 77 10");
+			}
+
+			if (game::is_sat())
+			{
+				layout = &sat_layout;
+
+				static constexpr auto game_message_va =
+					"E8 ? ? ? ? 48 8B BC 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 48 8B 9C 24 ? ? ? ? 83 FD FF";
+				batch.add(SETUP_POINTER(GameMessageVA_call), game_message_va);
+				batch.add(SETUP_POINTER(game::Core_strcpy_va), game_message_va, GRAB_CALL);
+
+				batch.add(SETUP_POINTER(game::Scr_PeekXHashDvar),
+					"48 8B DA 48 8B F9 44 3B 81 94 06 00 00 73 ? 48 8B 81 88 06 00 00 41 8B C8 48 C1 E1 04 48 8B 10 "
+					"48 2B D1 80 7A 08 0C", SETUP_MOD(sub(0x19)));
+
+				batch.add(SETUP_POINTER(game::SV_SnapshotMP_SendMessageToClient),
+					"44 88 4C 24 20 44 89 44 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F1 48 81 EC 90 00 00 00 8B 81",
+					SETUP_MOD(sub(5)));
+
+				batch.add(SETUP_POINTER(settext_name_hash_call),
+					"48 8B 3D ? ? ? ? 48 8D 8C 24 ? ? ? ? 41 C7 06 01 00 00 00 B2 01 48 8B 07 48 8B 58 18 E8",
+					SETUP_MOD(add(31)));
+				return;
+			}
+
+			if (game::is_t10())
+			{
+				layout = &t10_layout;
+
+				batch.add(SETUP_POINTER(scr_linker_append_error),
+					"4C 8B C2 4C 8D 4C 24 40 BA 00 60 00 00 E8", SETUP_MOD(sub(0x13)));
+
+				batch.add(SETUP_POINTER(GameMessageVA_call),
+					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF");
+
+				batch.add(SETUP_POINTER(game::Core_strcpy_va),
+					"E8 ? ? ? ? 4C 8B BC 24 ? ? ? ? 4C 8B B4 24 ? ? ? ? 48 8B B4 24 ? ? ? ? 83 FB FF",
+					GRAB_CALL);
 
 				batch.add(SETUP_POINTER(game::Scr_PeekXHashDvar),
 					"48 8D 59 30 48 8B F9 48 8B CB 48 8D 54 24 40 45 33 C0 E8 ? ? ? ? 48 8B 4C 24 40 E8",
@@ -1190,7 +1152,9 @@ namespace patches
 
 			if (game::Scr_PeekXHashDvar)
 			{
-				if (game::is_t10())
+				if (game::is_sat())
+					Scr_PeekXHashDvar_hook.create_at_callers(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub_t10);
+				else if (game::is_t10())
 					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub_t10);
 				else
 					Scr_PeekXHashDvar_hook.create(game::Scr_PeekXHashDvar, Scr_PeekXHashDvar_stub);
@@ -1198,9 +1162,18 @@ namespace patches
 
 			db_get_raw_buffer_hook.create(game::DB_GetRawBuffer, db_get_raw_buffer_stub_iw9);
 
-			db_find_x_asset_header_hook.create(game::DB_FindXAssetHeader_impl, db_find_x_asset_header_stub);
+			if (game::is_sat())
+				db_find_x_asset_header_hook.create(game::DB_FindXAssetHeader_IW9, db_find_x_asset_header_stub_sat);
+			else
+				db_find_x_asset_header_hook.create(game::DB_FindXAssetHeader_impl, db_find_x_asset_header_stub);
 
 			link_forced_includes_hook.create(game::Scr_LinkedForcedIncludes, link_forced_includes_stub);
+
+			if (scr_linker_append_error)
+			{
+				scr_linker_append_error_hook.create(scr_linker_append_error, scr_linker_append_error_stub);
+				scr_linker_link_hook.create(game::ScrLinker_Link, scr_linker_link_stub);
+			}
 
 			if (game::SV_AgentSetupAgentCount)
 				sv_agent_setup_agent_count_hook.create(game::SV_AgentSetupAgentCount, sv_agent_setup_agent_count_stub);

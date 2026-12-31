@@ -30,3 +30,6 @@
 [submodule "deps/rapidjson"]
 	path = deps/rapidjson
 	url = https://github.com/Tencent/rapidjson.git
+[submodule "deps/cinnabar"]
+	path = deps/cinnabar
+	url = https://github.com/mochilovers/cinnabar.git

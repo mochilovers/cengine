@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/game.hpp"
+#include "gsc_compiler.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -97,11 +98,15 @@ namespace patches
 	{
 		uint64_t gsc_magic;
 		game::XAssetType gsc_asset_type;
-		const char* acts_target;
+		gsc_compiler::target compile_target;
 		bool compact_exports;
 		const char* compiled_dir;
 		uint32_t client_next_snapshot_time;
 		uint32_t game_state_agent_count;
+		uint32_t linker_state_offset;
+		uint32_t script_memory_tail;
+		uint32_t context_linker;
+		uint32_t context_parent;
 	};
 
 	struct GscObjAsset
@@ -141,12 +146,10 @@ namespace patches
 	struct gsc_compile_job
 	{
 		std::string stem;
-		std::string source_abs;
+		std::filesystem::path source;
 		std::string cache_path;
-		std::string cache_no_ext;
 		bool needs_compile = false;
-		int exit_code = 0;
-		std::string acts_output;
+		std::string error;
 	};
 
 	struct gsc_import_report
@@ -155,12 +158,21 @@ namespace patches
 		uint32_t builtins;
 	};
 
+	struct gsc_link_state
+	{
+		uint64_t name;
+		uint64_t caller;
+		uint64_t lookup_name;
+		const GscObjAsset* lookup_asset;
+	};
+
 	struct custom_text_slot
 	{
 		const char* prefix;
 		unsigned int id;
 		std::uint64_t name_hash = 0;
 		std::atomic<unsigned int> active{ 0 };
+		std::atomic<bool> written{ false };
 		unsigned int next = 0;
 		char text[4][256] = {};
 
@@ -169,6 +181,7 @@ namespace patches
 			next = (next + 1) & 3;
 			strncpy_s(text[next], value, _TRUNCATE);
 			active.store(next, std::memory_order_release);
+			written.store(true, std::memory_order_release);
 		}
 
 		const char* read()

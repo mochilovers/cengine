@@ -44,6 +44,14 @@ namespace weapon_anim
 			constexpr std::size_t held_anim_blocks = 2;
 		}
 
+		namespace sat
+		{
+			constexpr std::size_t anim_slot_count = 0x125E;
+			constexpr std::size_t anim_block_stride = 0x9430;
+			constexpr std::size_t held_anim_blocks = 2;
+			constexpr int xanim_asset_type = 6;
+		}
+
 		struct
 		{
 			std::uint32_t anim_package = 0xB8;
@@ -82,20 +90,31 @@ namespace weapon_anim
 			rebuild_until = std::chrono::steady_clock::now() + rebuild_window;
 		}
 
-		int bg_memcmp_stub(const void* fresh, const void* cached, const std::size_t size)
+		std::uint16_t weapon_index_default(const void* weapon)
 		{
-			return rebuild_forced() ? 1 : game::weapon_memcmp(fresh, cached, size);
+			return weapon ? *static_cast<const std::uint16_t*>(weapon) : std::uint16_t{0};
 		}
 
-		int cg_memcmp_stub(const void* fresh, const void* cached, const std::size_t size)
+		std::uint16_t sat_weapon_index_at(const void* ptr, const std::size_t offset)
 		{
-			const auto index = *static_cast<const std::uint16_t*>(fresh);
-			if (index && index != weapon_index.current.load())
+			if (!ptr)
 			{
-				weapon_index.previous = weapon_index.current.exchange(index);
+				return 0;
 			}
 
-			return rebuild_forced() ? 1 : game::weapon_memcmp(fresh, cached, size);
+			const auto word = *reinterpret_cast<const std::uint32_t*>(
+				static_cast<const std::uint8_t*>(ptr) + offset);
+			return static_cast<std::uint16_t>((word >> 10) & 0x7FFu);
+		}
+
+		std::uint16_t sat_weapon_index(const void* weapon)
+		{
+			return sat_weapon_index_at(weapon, 8);
+		}
+
+		std::uint16_t sat_memcmp_weapon_index(const void* fresh)
+		{
+			return sat_weapon_index_at(fresh, 4);
 		}
 
 		std::uint8_t* weapon_def(const std::uint16_t index)
@@ -215,19 +234,17 @@ namespace weapon_anim
 			std::unordered_map<const std::uint8_t*, std::vector<void*>> built;
 			std::unordered_map<const std::uint8_t*, std::unordered_map<std::size_t, void*>> overrides;
 
-			void build_weapon_anims_stub(void* ps, const std::uint16_t* weapon, const std::uint16_t* other_weapon,
-				const bool unk4, const bool unk5, void** anims, void* unk7)
+			void apply_built_anims(const std::uint16_t index, void** anims, const std::size_t slot_count,
+				const std::size_t block_stride, const std::size_t held_blocks)
 			{
-				hooks.build_weapon_anims.invoke<void>(ps, weapon, other_weapon, unk4, unk5, anims, unk7);
-
-				const auto* def = weapon_def(*weapon);
+				const auto* def = weapon_def(index);
 				if (!def)
 				{
 					return;
 				}
 
 				std::lock_guard lock(mutex);
-				built[def].assign(anims, anims + t10::anim_slot_count);
+				built[def].assign(anims, anims + slot_count);
 
 				const auto it = overrides.find(def);
 				if (it == overrides.end())
@@ -235,15 +252,41 @@ namespace weapon_anim
 					return;
 				}
 
-				for (std::size_t block = 0; block < t10::held_anim_blocks; block++)
+				for (std::size_t block = 0; block < held_blocks; block++)
 				{
 					auto* const block_anims = reinterpret_cast<void**>(
-						reinterpret_cast<std::uint8_t*>(anims) + block * t10::anim_block_stride);
+						reinterpret_cast<std::uint8_t*>(anims) + block * block_stride);
 					for (const auto& [slot, parts] : it->second)
 					{
 						block_anims[slot] = parts;
 					}
 				}
+			}
+
+			void t10_build_weapon_anims_stub(void* ps, const void* weapon, const void* other_weapon,
+				const bool unk4, const bool unk5, void** anims, void* unk7)
+			{
+				hooks.build_weapon_anims.invoke<void>(ps, weapon, other_weapon, unk4, unk5, anims, unk7);
+				apply_built_anims(weapon_index_default(weapon), anims,
+					t10::anim_slot_count, t10::anim_block_stride, t10::held_anim_blocks);
+			}
+
+			bool sat_build_weapon_anims_stub(void* ps, const void* weapon, const void* other_weapon,
+				const bool dual_wield, const bool unk5, const bool unk6, const bool unk7,
+				void* temp_anims, void* bitarrays, const int start_slot, const int slot_count,
+				void** anims, void* handler)
+			{
+				const auto result = hooks.build_weapon_anims.invoke<bool>(ps, weapon, other_weapon,
+					dual_wield, unk5, unk6, unk7, temp_anims, bitarrays, start_slot, slot_count,
+					anims, handler);
+
+				if (ps && anims && start_slot == 0 && slot_count == static_cast<int>(sat::anim_slot_count))
+				{
+					apply_built_anims(sat_weapon_index(weapon), anims,
+						sat::anim_slot_count, sat::anim_block_stride, sat::held_anim_blocks);
+				}
+
+				return result;
 			}
 
 			bool set_slot(const std::size_t slot, void* parts)
@@ -300,18 +343,42 @@ namespace weapon_anim
 		struct anim_backend
 		{
 			std::size_t slot_count;
+			int xanim_asset_type;
+			std::uint16_t (*weapon_index_from_weapon)(const void* weapon);
+			std::uint16_t (*weapon_index_from_memcmp)(const void* fresh);
 			bool (*set_slot)(std::size_t slot, void* parts);
 			void* (*base_parts)(const std::uint8_t* def, std::size_t slot);
 			void* (*live_parts)(std::size_t slot);
 			void (*reset)();
 		};
 
-		constexpr anim_backend jup_backend{ jup::anim_slot_count, package_patch::set_slot, package_patch::base_parts,
-			package_patch::live_parts, package_patch::reset };
-		constexpr anim_backend t10_backend{ t10::anim_slot_count, build_override::set_slot, build_override::base_parts,
-			build_override::live_parts, build_override::reset };
+		constexpr anim_backend jup_backend{ jup::anim_slot_count, game::ASSET_TYPE_XANIM, weapon_index_default,
+			weapon_index_default, package_patch::set_slot, package_patch::base_parts, package_patch::live_parts,
+			package_patch::reset };
+		constexpr anim_backend t10_backend{ t10::anim_slot_count, game::ASSET_TYPE_XANIM, weapon_index_default,
+			weapon_index_default, build_override::set_slot, build_override::base_parts, build_override::live_parts,
+			build_override::reset };
+		constexpr anim_backend sat_backend{ sat::anim_slot_count, sat::xanim_asset_type, sat_weapon_index,
+			sat_memcmp_weapon_index, build_override::set_slot, build_override::base_parts, build_override::live_parts,
+			build_override::reset };
 
 		const anim_backend* backend = &jup_backend;
+
+		int bg_memcmp_stub(const void* fresh, const void* cached, const std::size_t size)
+		{
+			return rebuild_forced() ? 1 : game::weapon_memcmp(fresh, cached, size);
+		}
+
+		int cg_memcmp_stub(const void* fresh, const void* cached, const std::size_t size)
+		{
+			const auto index = backend->weapon_index_from_memcmp(fresh);
+			if (index && index != weapon_index.current.load())
+			{
+				weapon_index.previous = weapon_index.current.exchange(index);
+			}
+
+			return rebuild_forced() ? 1 : game::weapon_memcmp(fresh, cached, size);
+		}
 
 		bool valid_slot(const std::optional<int>& slot)
 		{
@@ -319,12 +386,12 @@ namespace weapon_anim
 		}
 
 		int map_anim_state_stub(void* weapon_map, void* ps, const int state, const bool previous_melee,
-			const std::uint16_t* weapon, const bool alternate, const int hand, void* handler)
+			const void* weapon, const bool alternate, const int hand, void* handler)
 		{
 			const auto result = hooks.map_anim_state.invoke<int>(weapon_map, ps, state, previous_melee, weapon,
 				alternate, hand, handler);
 
-			const auto index = weapon ? *weapon : std::uint16_t{0};
+			const auto index = backend->weapon_index_from_weapon(weapon);
 			if (!index || index != weapon_index.current.load())
 			{
 				return result;
@@ -386,7 +453,8 @@ namespace weapon_anim
 				std::all_of(name.begin(), name.end(), [](const char c) { return std::isxdigit(static_cast<unsigned char>(c)); });
 			const auto hash = is_hex ? std::strtoull(name.c_str(), nullptr, 16) : game::iw9::hash_asset(name);
 
-			const auto header = game::DB_FindXAssetHeader_IW9(game::ASSET_TYPE_XANIM, hash, 0);
+			const auto header = game::DB_FindXAssetHeader_IW9(
+				static_cast<game::XAssetType>(backend->xanim_asset_type), hash, 0);
 			return header.scriptfile;
 		}
 
@@ -420,6 +488,8 @@ namespace weapon_anim
 		{
 			if (game::is_sat())
 			{
+				backend = &sat_backend;
+				find_sat_signatures(batch);
 				return;
 			}
 
@@ -481,14 +551,16 @@ namespace weapon_anim
 				return;
 			}
 
-			if (backend == &t10_backend)
+			if (backend == &t10_backend || backend == &sat_backend)
 			{
 				if (!game::BG_BuildWeaponAnims)
 				{
 					return;
 				}
 
-				hooks.build_weapon_anims.create(game::BG_BuildWeaponAnims, build_override::build_weapon_anims_stub);
+				hooks.build_weapon_anims.create(game::BG_BuildWeaponAnims, backend == &sat_backend
+					? static_cast<void*>(build_override::sat_build_weapon_anims_stub)
+					: static_cast<void*>(build_override::t10_build_weapon_anims_stub));
 			}
 
 			utils::hook::call(game::CG_WeaponMemcmpSite, cg_memcmp_stub);
@@ -551,7 +623,7 @@ namespace weapon_anim
 				}
 
 				push_hash(context, game::DB_GetXAssetNameHash
-					? game::DB_GetXAssetNameHash(game::ASSET_TYPE_XANIM, parts)
+					? game::DB_GetXAssetNameHash(backend->xanim_asset_type, parts)
 					: *static_cast<const std::uint64_t*>(parts));
 			});
 
@@ -631,6 +703,40 @@ namespace weapon_anim
 				"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 40 "
 				"0F B6 B4 24 A0 00 00 00 48 8B DA 0F B6 BC 24 98 00 00 00 45 0F B6 E9 48 8B AC 24 90 00 00 00 "
 				"4C 8B E1 4D 63 F0");
+		}
+
+		static void find_sat_signatures(memory::signature_store& batch)
+		{
+			batch.add(SETUP_POINTER(game::bg_weaponDefs),
+				"48 8B 44 24 28 48 8D 0D ? ? ? ? 48 C1 E8 0A 25 FF 07 00 00 48 8B 04 C1 44 38 B0 ? ? 00 00",
+				SETUP_MOD(add(8).rip()));
+
+			batch.add(SETUP_POINTER(game::BG_BuildWeaponAnims),
+				"44 88 7C 24 30 88 44 24 28 40 88 7C 24 20 E8 ? ? ? ? 49 8D 95 ? ? 00 00 49 8B CD "
+				"E8 ? ? ? ? 49 8D 95 ? ? 00 00 49 8D 8D ? ? 00 00",
+				SETUP_MOD(add(15).rip()));
+
+			batch.add(SETUP_POINTER(game::BG_WeaponMemcmpRightSite),
+				"41 B8 34 00 00 00 48 8D 4C 24 ? C5 F8 77 E8 ? ? ? ? 85 C0 74 04 B1 01 EB ?",
+				SETUP_MOD(add(14)));
+
+			batch.add(SETUP_POINTER(game::BG_WeaponMemcmpLeftSite),
+				"48 83 C2 04 48 8D 4C 24 ? 41 B8 34 00 00 00 C5 F8 77 E8 ? ? ? ? 85 C0 74 04 B1 01 EB ?",
+				SETUP_MOD(add(18)));
+
+			static constexpr auto cg_memcmp =
+				"48 8D 53 04 41 B8 34 00 00 00 49 8D 0C ? C5 F8 77 E8 ? ? ? ? 85 C0 40 0F B6 F6 "
+				"B8 01 00 00 00 0F 45 F0";
+
+			batch.add(SETUP_POINTER(game::CG_WeaponMemcmpSite), cg_memcmp,
+				SETUP_MOD(add(17)));
+
+			batch.add(SETUP_POINTER(game::weapon_memcmp), cg_memcmp,
+				SETUP_MOD(add(18).rip()));
+
+			batch.add(SETUP_POINTER(game::BG_MapWeaponAnimStateToAnimIndex),
+				"48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 20 44 89 44 24 18 55 41 54 41 55 41 56 41 57 "
+				"48 8B EC 48 83 EC 40 44 0F B6 75 60 48 8B F2 44 0F B6 6D 58 41 0F B6 F9 4C 8B 7D 50 48 8B D9");
 		}
 	};
 }

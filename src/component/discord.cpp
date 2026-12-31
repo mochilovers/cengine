@@ -172,8 +172,7 @@ namespace discord
 
 		game::dvar_t_IW9* find_dvar(const char* name)
 		{
-			static auto* dvar = game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar(name));
-			return dvar;
+			return game::Dvar_FindVarByName_IW9(game::iw9::hash_dvar(name));
 		}
 
 		std::string dvar_string(game::dvar_t_IW9* dvar)
@@ -183,7 +182,12 @@ namespace discord
 				return "";
 			}
 
-			return dvar->current.string ? dvar->current.string : "";
+			return dvar->current.string ? utils::string::to_lower(dvar->current.string) : "";
+		}
+
+		int dvar_int(const game::dvar_t_IW9* dvar)
+		{
+			return dvar && dvar->type == game::DVAR_TYPE_INT ? dvar->current.integer : 0;
 		}
 
 		int party_count(const game::PartyMemberTypes type)
@@ -203,9 +207,14 @@ namespace discord
 
 		void set_party(const int players)
 		{
-			const auto* ui_maxclients = find_dvar("ui_maxclients");
+			const auto max_players = dvar_int(find_dvar("ui_maxclients"));
+			if (players <= 0 || max_players <= 0)
+			{
+				return;
+			}
+
 			presence.partySize = players;
-			presence.partyMax = ui_maxclients ? ui_maxclients->current.integer : 0;
+			presence.partyMax = std::max(players, max_players);
 			presence.partyPrivacy = DISCORD_PARTY_PRIVATE;
 			strings.party_id = std::format("neura-{}", match_start_timestamp);
 		}

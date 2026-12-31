@@ -27,15 +27,6 @@ namespace weapon
 	std::uint32_t ps_weapEquippedData_offset = 0x9D0;
 	std::uint32_t ps_sprintState_offset      = 0x31C;
 
-	constexpr std::uint32_t weap_equipped_data_stride = 60;
-
-	bool button_pressed(const game::pmove_t* pm, unsigned int button)
-	{
-		const auto* words = reinterpret_cast<const std::uint32_t*>(
-			reinterpret_cast<const std::uint8_t*>(pm) + pmove_buttons_offset);
-		return (words[button >> 5] & (0x80000000u >> (button & 31))) != 0;
-	}
-
 	struct weapon_layout
 	{
 		std::uint32_t weapon_state;
@@ -43,12 +34,21 @@ namespace weapon
 		unsigned int button_ads;
 		unsigned int button_fire_modifier;
 		std::size_t raise_time_write_length;
+		std::uint32_t weap_equipped_data_stride;
 	};
 
-	constexpr weapon_layout jup_layout{ 0x24, 0x1E7F9F, 10, 48, 3 };
-	constexpr weapon_layout t10_layout{ 0x28, 0x1F1FE1F, 11, 49, 7 };
+	constexpr weapon_layout jup_layout{ 0x24, 0x1E7F9F, 10, 48, 3, 60 };
+	constexpr weapon_layout t10_layout{ 0x28, 0x1F1FE1F, 11, 49, 7, 60 };
+	constexpr weapon_layout sat_layout{ 0x28, 0x1F1FE1F, 10, 49, 7, 64 };
 
 	const weapon_layout* layout = &jup_layout;
+
+	bool button_pressed(const game::pmove_t* pm, unsigned int button)
+	{
+		const auto* words = reinterpret_cast<const std::uint32_t*>(
+			reinterpret_cast<const std::uint8_t*>(pm) + pmove_buttons_offset);
+		return (words[button >> 5] & (0x80000000u >> (button & 31))) != 0;
+	}
 
 	int& weapon_state(game::PlayerActiveWeaponState* state)
 	{
@@ -74,7 +74,7 @@ namespace weapon
 	game::PlayerEquippedWeaponState* get_weap_equipped_data_ptr(game::pmove_t* pm, int index)
 	{
 		return reinterpret_cast<game::PlayerEquippedWeaponState*>(
-			reinterpret_cast<std::uint8_t*>(pm->ps) + ps_weapEquippedData_offset + (index * weap_equipped_data_stride));
+			reinterpret_cast<std::uint8_t*>(pm->ps) + ps_weapEquippedData_offset + (index * layout->weap_equipped_data_stride));
 	}
 
 	bool is_weapon_swap_state(int weaponState)
@@ -221,6 +221,8 @@ namespace weapon
 		{
 			if (game::is_sat())
 			{
+				layout = &sat_layout;
+				find_sat_signatures(batch);
 				return;
 			}
 
@@ -349,7 +351,7 @@ namespace weapon
 
 			batch.add(SETUP_OFFSET(ps_weapEquippedData_offset),
 				"66 83 3F 00 74 ? 4C 8B C7 48 8B D3 48 8B CE E8 ? ? ? ? 85 C0 78 ? 48 98 48 83 C0 ? 48 6B C0 3C 48 03 C3",
-				SETUP_OFFSET_MOD(add(29).as<std::uint8_t&>() * weap_equipped_data_stride));
+				SETUP_OFFSET_MOD(add(29).as<std::uint8_t&>() * t10_layout.weap_equipped_data_stride));
 
 			batch.add(SETUP_OFFSET(pmove_buttons_offset),
 				"8B C8 BB 00 00 00 80 83 E1 1F 8B C0 D3 EB ? 8B ? 48 C1 E8 05 23 5C 86 ?",
@@ -357,6 +359,76 @@ namespace weapon
 
 			batch.add(SETUP_OFFSET(pmove_weaponMap_offset),
 				"4C 8B 81 ? ? 00 00 44 0F B6 CA 48 8B 91 ? ? 00 00 48 8B 49 08 E9",
+				SETUP_OFFSET_MOD(add(3).as<std::uint32_t&>()));
+		}
+
+		static void find_sat_signatures(memory::signature_store& batch)
+		{
+			batch.add(SETUP_POINTER(game::PM_Weapon_sig),
+				"48 8B D5 48 8B CF E8 ? ? ? ? 48 8B D5 48 8B CF E8 ? ? ? ? 48 8B 4F 08 F6 41 20 04 74 ? 83 79 10 01",
+				SETUP_MOD(add(18).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_Weapon_ProcessHand_sig),
+				"45 0F B6 F8 45 0F B6 F1 4C 8B EA 45 0F B6 CE 44 88 44 24 ? 48 8B F1 E8 ? ? ? ? 84 C0 0F 85",
+				SETUP_MOD(add(24).rip()));
+
+			batch.add(SETUP_POINTER(game::PM_IsSprinting),
+				"8B 81 ? ? 00 00 85 C0 74 ? 3B 81 ? ? 00 00 0F 9F C0 C3 32 C0 C3");
+
+			batch.add(SETUP_POINTER(game::PM_BeginWeaponChange_sig),
+				"0F B6 45 ? 49 8B D4 44 0F B6 4D ? 48 8B CE 4C 8B 45 ? 88 44 24 20 E8 ? ? ? ? E9",
+				SETUP_MOD(add(24).rip()));
+
+			batch.add(SETUP_POINTER(game::CG_UpdateViewWeaponAnim),
+				"E8 ? ? ? ? E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB E8 ? ? ? ? 8B CB 48 83 C4 20",
+				SETUP_MOD(add(20).rip()));
+
+			static constexpr auto weapon_idle =
+				"4C 8B 81 ? ? 00 00 44 0F B6 CA 48 8B 91 ? ? 00 00 48 8B 49 08 E9";
+
+			batch.add(SETUP_POINTER(game::PM_Weapon_Idle_sig), weapon_idle);
+
+			batch.add(SETUP_POINTER(game::PM_GetWeaponFireButton_sig),
+				"44 0F B6 CE 44 0F B6 C7 48 8B D3 49 8B CE E8 ? ? ? ? 33 C9 BA 12 00 00 00 85 C0 0F 44 CA 8B C1",
+				SETUP_MOD(add(15).rip()));
+
+			batch.add(SETUP_POINTER(game::BG_GetCurrentWeaponForPlayer_sig),
+				"F6 82 ? ? 00 00 02 74 ? 0F B7 82 ? ? 00 00 48 C1 E0 06 48 83 C0 08 48 03 41 08 C3 "
+				"0F B7 82 ? ? 00 00 48 C1 E0 06 48 83 C0 08 48 03 41 08 C3");
+
+			static constexpr auto last_weapon_hand =
+				"48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 4C 8B C0 48 8B D7 48 8B CB "
+				"E8 ? ? ? ? 84 C0 74 ? B0 01";
+
+			batch.add(SETUP_POINTER(game::BG_PlayerLastWeaponHand_sig), last_weapon_hand);
+
+			batch.add(SETUP_POINTER(game::BG_PlayerDualWieldingWeapon), last_weapon_hand,
+				SETUP_MOD(add(31).rip()));
+
+			batch.add("nop_target_1", reinterpret_cast<void**>(&nop_target_1),
+				"89 84 ? ? ? 00 00 45 84 F6 75 ? 48 8B 4D ? 41 0F B6 D4 E8 ? ? ? ? 84 C0 74");
+
+			static constexpr auto weap_anim_toggle =
+				"83 79 10 07 7D ? 41 0F B6 C0 4C 69 C8 ? ? ? ? 0F BF D2 4C 03 C9 8B C2 0F BA F0 08 "
+				"45 8B 81 ? ? ? ? 45 8B D0 41 8B 89";
+
+			batch.add(SETUP_OFFSET(pmove_weapState_stride), weap_anim_toggle,
+				SETUP_OFFSET_MOD(add(13).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_weapState_offset), weap_anim_toggle,
+				SETUP_OFFSET_MOD(add(32).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(ps_weapEquippedData_offset),
+				"8B 47 08 B9 FF 07 00 00 48 C1 E8 0A 66 85 ? 74 ? 4C 8B C7 48 8B D3 48 8B CE E8 ? ? ? ? "
+				"85 C0 78 ? 48 98 48 C1 E0 06 48 05 ? ? 00 00 48 03 C3",
+				SETUP_OFFSET_MOD(add(43).as<std::uint32_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_buttons_offset),
+				"44 8B 89 ? ? 00 00 48 8B D9 41 C1 E9 ? 41 80 E1 01 E8 ? ? ? ? 83 F8 FF 75 ? 32 C0 48 83 C4 20 5B C3 "
+				"8B C8 BA 00 00 00 80 8B C0 48 C1 E8 05 D3 EA 85 54 83 ?",
+				SETUP_OFFSET_MOD(add(54).as<std::uint8_t&>()));
+
+			batch.add(SETUP_OFFSET(pmove_weaponMap_offset), weapon_idle,
 				SETUP_OFFSET_MOD(add(3).as<std::uint32_t&>()));
 		}
 
