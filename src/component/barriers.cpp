@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 #include "game/game.hpp"
 
+#include "call_spoofer.hpp"
 #include "scheduler.hpp"
 
 #include <utils/hook.hpp>
@@ -76,13 +77,13 @@ namespace barriers
 		bool filter_body_stub(const collision_filter* filter, int query_type, filter_data* query, const void* body)
 		{
 			const scoped_query_contents contents(filter, query);
-			return filter_body_hook.invoke<bool>(filter, query_type, query, body);
+			return call_spoofer::spoof_hook_invoke<bool>(filter_body_hook, filter, query_type, query, body);
 		}
 
 		bool filter_shape_stub(const collision_filter* filter, int query_type, bool target_is_b, filter_data* a, filter_data* b)
 		{
 			const scoped_query_contents contents(filter, target_is_b ? a : b);
-			return filter_shape_hook.invoke<bool>(filter, query_type, target_is_b, a, b);
+			return call_spoofer::spoof_hook_invoke<bool>(filter_shape_hook, filter, query_type, target_is_b, a, b);
 		}
 	}
 
