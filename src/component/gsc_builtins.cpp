@@ -52,7 +52,7 @@ namespace gsc_builtins
 			});
 		}
 
-		bool registered = false;
+		std::recursive_mutex builtins_mutex;
 		void* active_api = nullptr;
 
 		utils::hook::detour find_function_hook;
@@ -64,15 +64,15 @@ namespace gsc_builtins
 			return { hash_scr(name), adapt_handler(handler), false, 0, std::numeric_limits<std::uint8_t>::max() };
 		}
 
-		std::vector<game::BuiltinDef>& custom_functions()
+		std::deque<game::BuiltinDef>& custom_functions()
 		{
-			static std::vector<game::BuiltinDef> functions;
+			static std::deque<game::BuiltinDef> functions;
 			return functions;
 		}
 
-		std::vector<game::BuiltinDef>& custom_methods()
+		std::deque<game::BuiltinDef>& custom_methods()
 		{
-			static std::vector<game::BuiltinDef> methods;
+			static std::deque<game::BuiltinDef> methods;
 			return methods;
 		}
 
@@ -86,7 +86,7 @@ namespace gsc_builtins
 			return reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(api) + layout->method_count);
 		}
 
-		std::vector<const game::BuiltinDef*> find_missing(void* api, const std::vector<game::BuiltinDef>& defs, utils::hook::detour& find_hook)
+		std::vector<const game::BuiltinDef*> find_missing(void* api, const std::deque<game::BuiltinDef>& defs, utils::hook::detour& find_hook)
 		{
 			std::vector<const game::BuiltinDef*> missing;
 			for (const auto& def : defs)
@@ -128,18 +128,19 @@ namespace gsc_builtins
 				game::ScrAPI_AddMethodCollection(api, &table);
 			}
 
-			registered = true;
 			return true;
 		}
 
 		void finalize_stub(void* api)
 		{
+			std::lock_guard lock(builtins_mutex);
 			add_collections(api);
 			finalize_hook.invoke<void>(api);
 		}
 
 		void register_builtins(void* api)
 		{
+			std::lock_guard lock(builtins_mutex);
 			if (add_collections(api))
 			{
 				finalize_hook.invoke<void>(api);
@@ -185,15 +186,13 @@ namespace gsc_builtins
 
 	void add_function(const std::string_view name, const function_t handler)
 	{
-		if (registered)
-			return;
+		std::lock_guard lock(builtins_mutex);
 		custom_functions().push_back(make_builtin(name, reinterpret_cast<const void*>(handler)));
 	}
 
 	void add_method(const std::string_view name, const method_t handler)
 	{
-		if (registered)
-			return;
+		std::lock_guard lock(builtins_mutex);
 		custom_methods().push_back(make_builtin(name, reinterpret_cast<const void*>(handler)));
 	}
 

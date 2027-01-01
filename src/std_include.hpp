@@ -62,6 +62,7 @@
 #include <map>
 #include <atomic>
 #include <vector>
+#include <deque>
 #include <mutex>
 #include <queue>
 #include <regex>

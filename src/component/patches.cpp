@@ -3,6 +3,7 @@
 
 #include "patches.hpp"
 
+#include "call_spoofer.hpp"
 #include "scheduler.hpp"
 #include "gsc_builtins.hpp"
 
@@ -846,8 +847,50 @@ namespace patches
 		return res;
 	}
 
+	struct sat_hud_elem
+	{
+		std::uint8_t pad0[0x94];
+		unsigned int text;
+		std::uint8_t pad1[0x1C];
+		std::uint32_t flags;
+		std::uint8_t pad2[4];
+	};
+
+	static_assert(offsetof(sat_hud_elem, flags) == 0xB4);
+	static_assert(sizeof(sat_hud_elem) == 0xBC);
+
+	constexpr std::uint32_t hud_elem_ignore_hidden_text = 0x10000;
+	constexpr std::uint32_t hud_elem_ignore_text_flicker = 0x40000;
+
+	void(*draw_hud_elem_text)(int client, const char* text, const sat_hud_elem* elem, void* text_layout){};
+	utils::hook::detour draw_hud_elem_text_hook;
+	void(*set_ui_widget_effect)(int amount, bool enabled, bool masked){};
+
+	void draw_hud_elem_text_stub(int client, const char* text, const sat_hud_elem* elem, void* text_layout)
+	{
+		set_ui_widget_effect(0, false, false);
+
+		const auto is_custom = std::any_of(std::begin(custom_text_slots), std::end(custom_text_slots),
+			[elem](const custom_text_slot& slot) { return slot.id == elem->text; });
+
+		if (!is_custom)
+		{
+			call_spoofer::spoof_hook_invoke<void>(draw_hud_elem_text_hook, client, text, elem, text_layout);
+			return;
+		}
+
+		auto visible = *elem;
+		visible.flags |= hud_elem_ignore_hidden_text | hud_elem_ignore_text_flicker;
+		call_spoofer::spoof_hook_invoke<void>(draw_hud_elem_text_hook, client, text, static_cast<const sat_hud_elem*>(&visible), text_layout);
+	}
+
 	void hook_custom_text()
 	{
+		if (draw_hud_elem_text && set_ui_widget_effect)
+		{
+			draw_hud_elem_text_hook.create_at_callers(draw_hud_elem_text, draw_hud_elem_text_stub);
+		}
+
 		if (game::NetConstStrings_GetNameFromIndexPlusOne)
 		{
 			if (game::is_sat())
@@ -1071,6 +1114,12 @@ namespace patches
 				batch.add(SETUP_POINTER(settext_name_hash_call),
 					"48 8B 3D ? ? ? ? 48 8D 8C 24 ? ? ? ? 41 C7 06 01 00 00 00 B2 01 48 8B 07 48 8B 58 18 E8",
 					SETUP_MOD(add(31)));
+
+				batch.add(SETUP_POINTER(draw_hud_elem_text),
+					"40 56 57 41 54 41 57 48 81 EC ? ? ? ? 80 3D ? ? ? ? 00 49 8B F9 4D 8B F8 48 63 F1 4C 8B E2");
+
+				batch.add(SETUP_POINTER(set_ui_widget_effect),
+					"48 89 5C 24 08 48 89 7C 24 10 4C 8B 0D ? ? ? ? 8B F9 48 8B 1D ? ? ? ? 4D 8B 51 08 4D 8D 5A 03 49 83 E3 FC 4D 2B DA");
 				return;
 			}
 
@@ -1103,6 +1152,7 @@ namespace patches
 				batch.add(SETUP_POINTER(settext_name_hash_call),
 					"48 8B 3D ? ? ? ? B2 01 48 8B 07 48 8B 58 18 E8 ? ? ? ? 4C 8D 86 94 00 00 00",
 					SETUP_MOD(add(16)));
+					
 				return;
 			}
 

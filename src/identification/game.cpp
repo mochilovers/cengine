@@ -182,6 +182,11 @@ namespace identification::game
 	{
 		static auto target = get_target_game();
 
+		if (!target.game_version[0])
+		{
+			return std::to_string(target.game_version[3]);
+		}
+
 		std::string config;
 		if (target.game_config != iden_game_config::Ship)
 		{

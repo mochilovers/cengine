@@ -5,6 +5,8 @@
 #include "scheduler.hpp"
 #include "game/game.hpp"
 
+#include <utils/hook.hpp>
+#include <utils/nt.hpp>
 #include <utils/string.hpp>
 
 #include <discord_rpc.h>
@@ -29,6 +31,20 @@ namespace discord
 		} strings;
 
 		DiscordRichPresence presence{};
+		utils::hook::detour create_file_a_hook;
+
+		HANDLE WINAPI create_file_a_stub(const LPCSTR name, const DWORD access, const DWORD share_mode, const LPSECURITY_ATTRIBUTES attributes,
+			const DWORD disposition, const DWORD flags, const HANDLE template_file)
+		{
+			if (name && std::string_view(name).starts_with(R"(\\.\pipe\discord-ipc-)"))
+			{
+				SetLastError(ERROR_FILE_NOT_FOUND);
+				return INVALID_HANDLE_VALUE;
+			}
+
+			return create_file_a_hook.invoke<HANDLE>(name, access, share_mode, attributes, disposition, flags, template_file);
+		}
+
 		std::int64_t match_start_timestamp = 0;
 
 		// hardcoded, dont like it but its okay -mikey
@@ -341,6 +357,12 @@ namespace discord
 
 		void post_unpack() override
 		{
+			if (game::is_sat())
+			{
+				const utils::nt::library kernel32("kernel32.dll");
+				create_file_a_hook.create(kernel32.get_proc<void*>("CreateFileA"), create_file_a_stub);
+			}
+
 			DiscordEventHandlers handlers{};
 			handlers.ready = ready;
 			handlers.errored = errored;
