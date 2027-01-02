@@ -84,8 +84,13 @@ namespace game
 	WEAK void(*Scr_BeginLoadScripts_S4)() = nullptr; // blank on purpose
 	WEAK void(*Scr_EndLoadScripts)(game::scrContext_t* context) = nullptr;
 
+	// Com
+	WEAK bool(*Com_FastFile_IsMapPreloaded_T10)(const char* map) = nullptr;
+
 	// Party
 	WEAK PartyData* (*Party_GetActiveParty)() = nullptr;
+	WEAK PartyData_T10* (*Lobby_GetPartyData_T10)() = nullptr;
+	WEAK void(*PartyHost_RequestStartMatch_T10)(PartyData_T10* party, bool skipStartCountdown) = nullptr;
 	WEAK int(*Party_CountMembersEvenIfInactive)(const PartyData* party, PartyMemberTypes type) = nullptr;
 
 	// NCS

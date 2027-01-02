@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 
 #include "command.hpp"
+#include "launch.hpp"
 #include "scheduler.hpp"
 
 #include "game/game.hpp"
@@ -27,6 +28,8 @@ namespace usermaps
 		} file_hooks;
 
 		utils::hook::detour start_map_cmd_hook;
+		utils::hook::detour dvar_set_variant_hook;
+		void* dvar_set_variant = nullptr;
 
 		std::string map_override;
 		std::string map_before_override;
@@ -34,6 +37,7 @@ namespace usermaps
 
 		constexpr auto lobby_settle_time = 20;
 		int lobby_settle_ticks = 0;
+		int match_start_id = 0;
 
 		std::shared_mutex usermaps_mutex;
 		std::unordered_map<std::wstring, std::filesystem::path> usermap_files;
@@ -456,6 +460,121 @@ namespace usermaps
 			return usermap_files.contains(to_lower(utils::string::convert(map)) + L".ff");
 		}
 
+		void dvar_set_variant_stub(game::dvar_t_IW9* dvar, game::DvarValue* value, const int source)
+		{
+			static const auto ui_mapname = game::iw9::hash_dvar("ui_mapname");
+			if (!dvar || dvar->hash != ui_mapname || map_override.empty() || !value->string || map_override == value->string)
+			{
+				dvar_set_variant_hook.invoke<void>(dvar, value, source);
+				return;
+			}
+
+			auto lobby_value = *value;
+			if (map_before_override == value->string)
+			{
+				lobby_value.string = map_override.data();
+			}
+
+			dvar_set_variant_hook.invoke<void>(dvar, &lobby_value, source);
+		}
+
+		void override_lobby_map(const std::string& map, const std::string& game_type)
+		{
+			if (map_override.empty())
+			{
+				map_before_override = lobby_map();
+			}
+
+			map_override = map;
+			lobby_settle_ticks = lobby_settle_time;
+			game_type_override = game_type;
+			select_lobby_map(map_override);
+		}
+
+		bool map_exists(const std::string& map)
+		{
+			std::error_code ec;
+			return is_usermap(map) || std::filesystem::is_regular_file("cod24/" + map + ".ff", ec);
+		}
+
+		bool is_lobby_host()
+		{
+			const auto* party = game::Lobby_GetPartyData_T10();
+			return party->party_systemActive && party->inParty && party->areWeHost && !party->partyId;
+		}
+
+		void request_match_start(const std::string& map)
+		{
+			auto* party = game::Lobby_GetPartyData_T10();
+			game::PartyHost_RequestStartMatch_T10(party, true);
+			printf("[map] start of '%s' %s\n", map.data(), party->gameStartRequested ? "requested" : "refused by the lobby");
+		}
+
+		void start_match_when_loaded(const std::string& map)
+		{
+			const auto id = ++match_start_id;
+			scheduler::schedule([map, id, ticks = 0, loaded_ticks = 0]() mutable
+			{
+				if (id != match_start_id || !game::Com_FrontEnd_IsInFrontEnd())
+				{
+					return scheduler::cond_end;
+				}
+
+				if (!is_lobby_host())
+				{
+					printf("[map] the private match lobby closed, '%s' does not start\n", map.data());
+					return scheduler::cond_end;
+				}
+
+				const auto loaded = lobby_map() == map && game::Com_FastFile_IsMapPreloaded_T10(map.data());
+				loaded_ticks = loaded ? loaded_ticks + 1 : 0;
+				if (loaded_ticks == 8)
+				{
+					request_match_start(map);
+					return scheduler::cond_end;
+				}
+
+				if (++ticks == 480)
+				{
+					printf("[map] '%s' did not load in the lobby, lobby map '%s'\n", map.data(), lobby_map().data());
+					return scheduler::cond_end;
+				}
+
+				return scheduler::cond_continue;
+			}, scheduler::main, 250ms);
+		}
+
+		void start_map(const std::string& map, const std::string& game_type)
+		{
+			if (!game::Lobby_GetPartyData_T10 || !game::PartyHost_RequestStartMatch_T10 || !game::Com_FastFile_IsMapPreloaded_T10)
+			{
+				printf("[map] the map command is not available in this game\n");
+				return;
+			}
+
+			index_usermaps();
+			if (!map_exists(map))
+			{
+				printf("[map] map '%s' does not exist\n", map.data());
+				return;
+			}
+
+			if (!game::Com_FrontEnd_IsInFrontEnd() || !is_lobby_host())
+			{
+				printf("[map] open a private match lobby first\n");
+				return;
+			}
+
+			override_lobby_map(map, game_type);
+			if (!game_type.empty() && !launch::select_game_type(game_type))
+			{
+				printf("[map] the lobby did not accept game type '%s'\n", game_type.data());
+			}
+
+			printf("[map] '%s' starts when the lobby has loaded it, game type '%s'\n", map.data(), launch::active_game_type());
+			start_match_when_loaded(map);
+		}
+
 		void follow_lobby_map()
 		{
 			if (!game::Com_FrontEnd_IsInFrontEnd || !game::Com_FrontEnd_IsInFrontEnd())
@@ -529,6 +648,22 @@ namespace usermaps
 					"44 38 B6 ? ? ? ? 75 ? 49 8B CC C7 44 24 38 01 00 00 00",
 					SETUP_MOD(add(7)));
 
+				if (game::is_t10())
+				{
+					batch.add(SETUP_POINTER(game::Lobby_GetPartyData_T10),
+						"80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? 48 8D 05 ? ? ? ? C3 E9",
+						SETUP_MOD(add(27).rip()));
+
+					batch.add(SETUP_POINTER(game::PartyHost_RequestStartMatch_T10),
+						"48 89 5C 24 08 57 48 83 EC 20 0F B6 FA 48 8B D9 E8 ? ? ? ? 84 C0 74 5B 48 8B CB E8 ? ? ? ? 84 C0 74 4F 48 8B CB E8 ? ? ? ? 84 C0 74 43 48 8B CB E8 ? ? ? ? 84 C0 74 37 8B 83 A4 44 00 00 48 8D 54 24 40 83 E0 9F C6 83 AD 44 00 00 01 83 C8 04 C7 83 00 44 00 00 00 00 00 00");
+
+					batch.add(SETUP_POINTER(game::Com_FastFile_IsMapPreloaded_T10),
+						"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B F1 48 8D 3D ? ? ? ? 33 DB 48 8D 2D ? ? ? ? 66 0F 1F 84 00 00 00 00 00 0F B6 07 48 69 C8 B0 01 00 00 48 03 CD E8 ? ? ? ? 84 C0 0F 84 ? ? ? ?");
+				}
+
+				batch.add(SETUP_POINTER(dvar_set_variant),
+					"48 89 5C 24 18 55 56 57 48 83 EC 40 C5 F8 10 41 18 C5 F8 10 0A 0F B6 69 15");
+
 				batch.add(SETUP_POINTER(game::DB_LoadFastfiles_T10),
 					"41 8B D8 44 8B E2 89 5C 24 20 4C 8B F9 E8 ? ? ? ? E8 ? ? ? ? B9 01 00 00 00 33 C0 F0 0F B1 0D",
 					SETUP_MOD(sub(0x30)));
@@ -595,6 +730,11 @@ namespace usermaps
 				start_map_cmd_hook.create(game::SV_CmdsMP_StartMapCmd, start_map_cmd_detour());
 			}
 
+			if (dvar_set_variant)
+			{
+				dvar_set_variant_hook.create(dvar_set_variant, dvar_set_variant_stub);
+			}
+
 			scheduler::loop(follow_lobby_map, scheduler::main, 250ms);
 
 			command::add("usermap", []
@@ -622,16 +762,24 @@ namespace usermaps
 
 				index_usermaps();
 
-				if (map_override.empty())
+				override_lobby_map(map, game::Cmd_Argc() > 2 ? game::Cmd_Argv(2) : "");
+				printf("[map] lobby map '%s' selected, wait for the lobby to load it, then start the match\n", map_override.data());
+			});
+
+			command::add("map", []
+			{
+				if (game::Cmd_Argc() < 2)
 				{
-					map_before_override = lobby_map();
+					printf("usage: map <map> [gametype]\n");
+					return;
 				}
 
-				map_override = map;
-				lobby_settle_ticks = lobby_settle_time;
-				game_type_override = game::Cmd_Argc() > 2 ? game::Cmd_Argv(2) : "";
-				select_lobby_map(map_override);
-				printf("[map] lobby map '%s' selected, wait for the lobby to load it, then start the match\n", map_override.data());
+				const std::string map = utils::string::to_lower(game::Cmd_Argv(1));
+				const std::string game_type = game::Cmd_Argc() > 2 ? game::Cmd_Argv(2) : "";
+				scheduler::once([map, game_type]
+				{
+					start_map(map, game_type);
+				}, scheduler::main);
 			});
 
 			command::add("loadzone", []

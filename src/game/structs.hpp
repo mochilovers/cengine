@@ -213,6 +213,20 @@ namespace game
 
 	struct PartyData;
 
+	struct PartyData_T10
+	{
+		char unknown0[0x43E0];
+		int partyId;
+		char unknown43E4[0x4C];
+		bool areWeHost;
+		bool inParty;
+		bool party_systemActive;
+		char unknown4433[0x7A];
+		bool gameStartRequested;
+	};
+	static_assert(offsetof(PartyData_T10, areWeHost) == 0x4430);
+	static_assert(offsetof(PartyData_T10, gameStartRequested) == 0x44AD);
+
 	enum PartyMemberTypes : std::int32_t
 	{
 		PARTY_MEMBER_TYPE_ALL = 0x0,
